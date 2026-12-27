@@ -28,7 +28,8 @@
           "support",
           "installations",
           "version",
-          "mcp"
+          "mcp",
+          "models"
         ],
         "additionalProperties": false,
         "anyOf": [
@@ -97,6 +98,10 @@
             "description": "Required descriptive MCP (Model Context Protocol) client metadata: whether the harness can use MCP servers, whether it reads the project-root .mcp.json, where it stores MCP servers per scope, and how .mcp.json servers translate into its native config. Never detection evidence.",
             "$ref": "#/$defs/HarnessMcp"
           },
+          "models": {
+            "description": "Required descriptive first-party model metadata: models the company behind the harness hosts and serves to its users. Bring-your-own-key providers are not first-party. Never detection evidence.",
+            "$ref": "#/$defs/HarnessModels"
+          },
           "support": {
             "description": "Required descriptive support metadata. All support categories and both scopes must be populated explicitly for every harness; use status/confidence 'unknown' rather than omitting unsupported or unknown data.",
             "$ref": "#/$defs/HarnessSupport"
@@ -112,9 +117,74 @@
     }
   },
   "$defs": {
+    "HarnessModels": {
+      "type": "object",
+      "required": ["status", "sources", "confidence"],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "description": "Whether the company behind the harness hosts models for it.",
+          "enum": ["supported", "unsupported", "unknown"]
+        },
+        "modelsDev": {
+          "description": "models.dev provider ids whose models are this harness's first-party models. When present, `mise run models:sync` regenerates firstParty from them.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" }
+        },
+        "firstParty": {
+          "description": "First-party model ids, as the harness or its models.dev provider names them.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^\\S+$" }
+        },
+        "sources": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/HttpsUrl" }
+        },
+        "confidence": {
+          "enum": ["official", "source", "observed", "inferred", "unknown"]
+        },
+        "notes": { "type": "string", "minLength": 1 }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "status": { "enum": ["supported", "unsupported"] } }
+          },
+          "then": {
+            "properties": {
+              "sources": { "type": "array", "minItems": 1 },
+              "confidence": { "not": { "const": "unknown" } }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "status": { "const": "supported" } } },
+          "then": { "required": ["firstParty"] },
+          "else": {
+            "not": {
+              "anyOf": [
+                { "required": ["firstParty"] },
+                { "required": ["modelsDev"] }
+              ]
+            }
+          }
+        }
+      ]
+    },
     "HarnessMcp": {
       "type": "object",
-      "required": ["status", "mcpJson", "global", "local", "sources", "confidence"],
+      "required": [
+        "status",
+        "mcpJson",
+        "global",
+        "local",
+        "sources",
+        "confidence"
+      ],
       "additionalProperties": false,
       "properties": {
         "status": {
@@ -220,7 +290,9 @@
           },
           "then": { "required": ["format", "keyPath"] },
           "else": {
-            "not": { "anyOf": [{ "required": ["format"] }, { "required": ["keyPath"] }] }
+            "not": {
+              "anyOf": [{ "required": ["format"] }, { "required": ["keyPath"] }]
+            }
           }
         }
       ]
@@ -250,8 +322,12 @@
           "properties": {
             "type": { "type": "string", "minLength": 1 },
             "command": { "$ref": "#/$defs/McpFieldName" },
+            "commandFormat": {
+              "description": "Encode the executable and all arguments as one string for a POSIX shlex parser.",
+              "const": "shlex"
+            },
             "args": {
-              "description": "Field for the argument list. When omitted, the command field holds an argv array [command, ...args].",
+              "description": "Field for the argument list, empty when commandFormat is set. If neither is set, the command field holds an argv array [command, ...args].",
               "$ref": "#/$defs/McpFieldName"
             },
             "env": {
@@ -330,7 +406,10 @@
           },
           "else": {
             "not": {
-              "anyOf": [{ "required": ["launches"] }, { "required": ["adapter"] }]
+              "anyOf": [
+                { "required": ["launches"] },
+                { "required": ["adapter"] }
+              ]
             }
           }
         },
@@ -396,6 +475,11 @@
         "template": {
           "type": "string",
           "pattern": "^(?:[^$]|\\$(?!\\{)|\\$\\{[A-Z_][A-Z0-9_]*\\})*$"
+        },
+        "shared": {
+          "type": "boolean",
+          "default": false,
+          "description": "True when the harness reads or discovers this location but does not own it; shared paths are resolved and reported but are not installation evidence."
         },
         "platforms": {
           "type": "array",
@@ -577,6 +661,11 @@
           "pattern": "^(?:[^$]|\\$(?!\\{)|\\$\\{[A-Z_][A-Z0-9_]*\\})*$"
         },
         "fallbackEnv": {
+          "type": "string",
+          "minLength": 1
+        },
+        "overrideWhen": {
+          "description": "Optional feature-flag environment variable. When set, env and fallbackEnv overrides are honored only while this variable is present; presence counts even when the value is empty.",
           "type": "string",
           "minLength": 1
         },

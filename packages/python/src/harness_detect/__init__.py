@@ -42,6 +42,8 @@ __all__ = [
     "HarnessMcpScope",
     "HarnessMcpServerFormat",
     "HarnessMcpStdioFormat",
+    "HarnessModels",
+    "HarnessModelsRecord",
     "HarnessPathSpec",
     "HarnessRootDef",
     "HarnessSupport",
@@ -60,16 +62,19 @@ __all__ = [
     "get_harness_acp",
     "get_harness_matrix",
     "get_harness_mcp",
+    "get_harness_models",
     "get_harness_support",
     "get_raw_harness_data",
     "list_harness_acp",
     "list_harness_mcp",
+    "list_harness_models",
     "list_harness_support",
     "list_harnesses",
+    "resolve_harness_template",
     "translate_mcp_json",
 ]
 
-__version__ = "0.5.0"
+__version__ = "0.7.0"
 
 
 # ---------------------------------------------------------------------------
@@ -127,6 +132,7 @@ class HarnessPathSpec:
     kind: str
     template: str
     platforms: tuple[str, ...] = ()
+    shared: bool = False
 
     @classmethod
     def from_dict(cls, d: dict) -> HarnessPathSpec:
@@ -136,6 +142,7 @@ class HarnessPathSpec:
             kind=d["kind"],
             template=d["template"],
             platforms=tuple(d.get("platforms", [])),
+            shared=d.get("shared", False),
         )
 
 
@@ -230,6 +237,7 @@ class HarnessRootDef:
     env: str = ""
     use: str = ""
     fallback_env: str = ""
+    override_when: str = ""
     fallback: str = ""
 
     @classmethod
@@ -239,6 +247,7 @@ class HarnessRootDef:
             env=d.get("env", ""),
             use=d.get("use", ""),
             fallback_env=d.get("fallbackEnv", ""),
+            override_when=d.get("overrideWhen", ""),
             fallback=d["fallback"],
         )
 
@@ -375,14 +384,16 @@ class HarnessMcpScope:
 class HarnessMcpStdioFormat:
     """Native field names of a stdio MCP server entry.
 
-    An empty ``args`` means the command field holds an argv array
-    ``[command, *args]``; an empty ``env`` means env cannot be set.
+    ``command_format="shlex"`` encodes the executable and its arguments
+    in the command field and writes an empty list to ``args`` if configured.
+    If neither is configured, the command field holds an argv array.
     """
 
     command: str
     type: str = ""
     args: str = ""
     env: str = ""
+    command_format: str = ""
 
     @classmethod
     def from_dict(cls, d: dict) -> HarnessMcpStdioFormat:
@@ -391,6 +402,7 @@ class HarnessMcpStdioFormat:
             type=d.get("type", ""),
             args=d.get("args", ""),
             env=d.get("env", ""),
+            command_format=d.get("commandFormat", ""),
         )
 
 
@@ -481,6 +493,43 @@ class HarnessMcpRecord:
 
 
 @dataclass(frozen=True)
+class HarnessModels:
+    """Models hosted by the company behind a harness.
+
+    ``models_dev`` lists the models.dev provider ids ``first_party`` is
+    generated from. ``first_party`` is non-empty only when ``status`` is
+    ``supported``.
+    """
+
+    status: str
+    sources: tuple[str, ...]
+    confidence: str
+    models_dev: tuple[str, ...] = ()
+    first_party: tuple[str, ...] = ()
+    notes: str = ""
+
+    @classmethod
+    def from_dict(cls, d: dict) -> HarnessModels:
+        return cls(
+            status=d["status"],
+            sources=tuple(d["sources"]),
+            confidence=d["confidence"],
+            models_dev=tuple(d.get("modelsDev", [])),
+            first_party=tuple(d.get("firstParty", [])),
+            notes=d.get("notes", ""),
+        )
+
+
+@dataclass(frozen=True)
+class HarnessModelsRecord:
+    """One harness first-party model entry."""
+
+    key: str
+    name: str
+    models: HarnessModels
+
+
+@dataclass(frozen=True)
 class McpSkippedServer:
     """A ``.mcp.json`` server the native format cannot represent."""
 
@@ -523,6 +572,7 @@ class HarnessDefinition:
     env: tuple[HarnessEnvVar, ...]
     sources: tuple[str, ...]
     mcp: HarnessMcp
+    models: HarnessModels
     acp: HarnessAcp | None = None
 
     @classmethod
@@ -541,6 +591,7 @@ class HarnessDefinition:
             support=HarnessSupport.from_dict(d["support"]),
             acp=HarnessAcp.from_dict(d["acp"]) if "acp" in d else None,
             mcp=HarnessMcp.from_dict(d["mcp"]),
+            models=HarnessModels.from_dict(d["models"]),
             env=tuple(HarnessEnvVar.from_dict(e) for e in d.get("env", [])),
             sources=tuple(d.get("sources", [])),
         )
@@ -575,6 +626,7 @@ class ResolvedHarnessPath:
     platforms: tuple[str, ...]
     path: str | None
     exists: bool
+    shared: bool = False
 
 
 @dataclass
@@ -675,6 +727,19 @@ def get_harness_mcp(input: str) -> HarnessMcpRecord:
 def list_harness_mcp() -> list[HarnessMcpRecord]:
     """Return MCP metadata for all harnesses (immutable)."""
     return [HarnessMcpRecord(h.key, h.name, h.mcp) for h in _matrix().harnesses]
+
+
+def get_harness_models(input: str) -> HarnessModelsRecord:
+    """Return first-party model metadata for one harness by key or alias."""
+    harness = _find_harness_definition(input)
+    if harness is None:
+        raise HarnessError(f"Unknown harness: {input}")
+    return HarnessModelsRecord(harness.key, harness.name, harness.models)
+
+
+def list_harness_models() -> list[HarnessModelsRecord]:
+    """Return first-party model metadata for all harnesses (immutable)."""
+    return [HarnessModelsRecord(h.key, h.name, h.models) for h in _matrix().harnesses]
 
 
 _MCP_TRANSPORTS = ("stdio", "http", "sse")
@@ -789,7 +854,13 @@ def _translate_mcp_server(
         env = _optional_string_map(server.get("env"))
         if env is None:
             return "invalid env"
-        if target.args:
+        if target.command_format == "shlex":
+            entry[target.command] = " ".join(
+                "'" + word.replace("'", "'\"'\"'") + "'" for word in [command, *args]
+            )
+            if target.args:
+                entry[target.args] = []
+        elif target.args:
             entry[target.command] = command
             entry[target.args] = list(args)
         else:
@@ -886,7 +957,7 @@ def check_harness(
     env = _resolve_harness_roots(harness, base_env)
     executable_path = _find_executable(harness.executables, env)
     paths = _resolve_paths(harness, env)
-    matched_paths = [p for p in paths if p.exists]
+    matched_paths = [p for p in paths if p.exists and not p.shared]
     reasons: list[str] = []
 
     if executable_path is not None:
@@ -905,6 +976,26 @@ def check_harness(
         matched_paths=matched_paths,
         reasons=reasons,
     )
+
+
+def resolve_harness_template(
+    input: str, template: str, options: CheckOptions | None = None
+) -> str | None:
+    """Resolve a registry path template, such as a support or MCP path, for one
+    harness, using the same base variables and harness roots as
+    :func:`check_harness`. Return ``None`` when a placeholder cannot be
+    resolved. Nothing is checked on disk.
+
+    Raises :class:`HarnessError` with the message ``"Unknown harness: <input>"``
+    if the key/alias is not found.
+    """
+    opts = options or CheckOptions()
+    harness = _find_harness_definition(input)
+    if harness is None:
+        raise HarnessError(f"Unknown harness: {input}")
+
+    env = _resolve_harness_roots(harness, _with_defaults(opts.env, opts.cwd))
+    return _resolve_template(template, env)
 
 
 def detect_harnesses(
@@ -943,6 +1034,22 @@ def _find_harness_definition(input: str) -> HarnessDefinition | None:
 # ---------------------------------------------------------------------------
 
 
+def _has_env(env: dict[str, str], key: str) -> bool:
+    if key in env:
+        return True
+    if sys.platform != "win32":
+        return False
+    upper_key = key.upper()
+    return any(name.upper() == upper_key for name in env)
+
+
+def _lookup_env(env: dict[str, str], key: str) -> str:
+    if key not in env and sys.platform == "win32":
+        upper_key = key.upper()
+        key = min((name for name in env if name.upper() == upper_key), default=key)
+    return env.get(key, "")
+
+
 def _with_defaults(
     env: dict[str, str] | None,
     cwd: str | None,
@@ -953,8 +1060,12 @@ def _with_defaults(
     """
     out: dict[str, str] = dict(env) if env is not None else dict(os.environ)
 
-    home = out.get("HOME", "") or os.path.expanduser("~") or "/"
-    userprofile = out.get("USERPROFILE", "") or home
+    windows = sys.platform == "win32"
+
+    userprofile = _lookup_env(out, "USERPROFILE")
+    home = _lookup_env(out, "HOME") or (userprofile if windows else "")
+    home = home or os.path.expanduser("~") or "/"
+    userprofile = userprofile or home
 
     xdg_config_home = out.get("XDG_CONFIG_HOME", "") or os.path.join(home, ".config")
     xdg_data_home = out.get("XDG_DATA_HOME", "") or os.path.join(
@@ -1007,20 +1118,26 @@ def _resolve_harness_roots(
     out = dict(base_env)
 
     for root in harness.roots:
-        env_val = base_env.get(root.env, "") if root.env else ""
-        env_val_nonempty = env_val if env_val else ""
+        overrides_enabled = not root.override_when or _has_env(
+            base_env, root.override_when
+        )
+        env_val = (
+            _lookup_env(base_env, root.env) if overrides_enabled and root.env else ""
+        )
         fallback_env_val = (
-            base_env.get(root.fallback_env, "") if root.fallback_env else ""
+            _lookup_env(base_env, root.fallback_env)
+            if overrides_enabled and root.fallback_env
+            else ""
         )
 
-        if root.env and env_val_nonempty:
+        if root.env and env_val:
             if root.use:
                 # Resolve "use" against base env + resolved roots + the env var itself.
                 tmp = dict(out)
-                tmp[root.env] = env_val_nonempty
+                tmp[root.env] = env_val
                 value = _resolve_template(root.use, tmp)
             else:
-                value = env_val_nonempty
+                value = env_val
         elif root.fallback_env and fallback_env_val:
             # Use the documented legacy override before the static fallback.
             value = fallback_env_val
@@ -1099,6 +1216,8 @@ def _current_platform() -> str:
         return "win32"
     if sys.platform.startswith("freebsd"):
         return "freebsd"
+    if sys.platform.startswith("openbsd"):
+        return "openbsd"
     return sys.platform
 
 
@@ -1151,6 +1270,7 @@ def _resolve_paths(
                 platforms=entry.platforms,
                 path=resolved,
                 exists=exists,
+                shared=entry.shared,
             )
         )
     return out

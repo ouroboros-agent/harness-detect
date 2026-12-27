@@ -1,9 +1,40 @@
-export type HarnessPathCategory = "install" | "config" | "state" | "cache" | "project";
-export type HarnessSupportArea = "config" | "skills" | "commands" | "agents" | "agentsSkills";
+export type HarnessPathCategory =
+  | "install"
+  | "config"
+  | "state"
+  | "cache"
+  | "project";
+
+export type HarnessSupportArea =
+  | "config"
+  | "skills"
+  | "commands"
+  | "agents"
+  | "agentsSkills";
+
 export type HarnessSupportScope = "global" | "local";
+
 export type HarnessSupportStatus = "supported" | "unsupported" | "unknown";
-export type HarnessSupportConfidence = "official" | "source" | "observed" | "inferred" | "unknown";
-export type HarnessPlatform = "aix" | "android" | "cygwin" | "darwin" | "freebsd" | "haiku" | "linux" | "netbsd" | "openbsd" | "sunos" | "win32";
+
+export type HarnessSupportConfidence =
+  | "official"
+  | "source"
+  | "observed"
+  | "inferred"
+  | "unknown";
+
+export type HarnessPlatform =
+  | "aix"
+  | "android"
+  | "cygwin"
+  | "darwin"
+  | "freebsd"
+  | "haiku"
+  | "linux"
+  | "netbsd"
+  | "openbsd"
+  | "sunos"
+  | "win32";
 
 export interface HarnessEnvVar {
   name: string;
@@ -15,6 +46,8 @@ export interface HarnessPathSpec {
   category: HarnessPathCategory;
   kind: "file" | "dir";
   template: string;
+  /** True when this location is read or discovered but not owned by the harness. */
+  shared?: boolean;
   platforms?: HarnessPlatform[];
 }
 
@@ -34,7 +67,10 @@ export interface HarnessSupportLeaf {
   notes?: string;
 }
 
-export type HarnessSupport = Record<HarnessSupportArea, Record<HarnessSupportScope, HarnessSupportLeaf>>;
+export type HarnessSupport = Record<
+  HarnessSupportArea,
+  Record<HarnessSupportScope, HarnessSupportLeaf>
+>;
 
 export interface HarnessAcpLaunch {
   command: string;
@@ -53,8 +89,18 @@ export type HarnessAcp = {
       installedLaunches?: HarnessAcpLaunch[];
       adapter?: never;
     }
-  | { status: "supported"; adapter: string; launches?: never; installedLaunches?: never }
-  | { status: "unsupported" | "unknown"; launches?: never; installedLaunches?: never; adapter?: never }
+  | {
+      status: "supported";
+      adapter: string;
+      launches?: never;
+      installedLaunches?: never;
+    }
+  | {
+      status: "unsupported" | "unknown";
+      launches?: never;
+      installedLaunches?: never;
+      adapter?: never;
+    }
 );
 
 export interface HarnessAcpRecord {
@@ -72,6 +118,7 @@ export interface InstalledAcpLaunch {
 }
 
 export type McpConfigFormat = "json" | "jsonc" | "toml" | "yaml";
+
 export type McpScope = "global" | "local";
 
 export interface HarnessMcpScope {
@@ -90,7 +137,9 @@ export interface HarnessMcpScope {
 export interface HarnessMcpStdioFormat {
   type?: string;
   command: string;
-  /** When omitted, the command field holds an argv array [command, ...args]. */
+  /** Encode the executable and arguments as one string for POSIX shlex. */
+  commandFormat?: "shlex";
+  /** If set, writes an argument list (empty when commandFormat is set). */
   args?: string;
   /** When omitted, servers that set env cannot be translated. */
   env?: string;
@@ -132,6 +181,33 @@ export interface HarnessMcpRecord {
   mcp: HarnessMcp;
 }
 
+/** Models hosted by the company behind the harness. */
+export interface HarnessModels {
+  status: HarnessSupportStatus;
+  /** models.dev provider ids that firstParty is generated from. */
+  modelsDev?: string[];
+  /** Present only when status is "supported". */
+  firstParty?: string[];
+  sources: string[];
+  confidence: HarnessSupportConfidence;
+  notes?: string;
+}
+
+export interface HarnessModelsRecord {
+  key: string;
+  name: string;
+  models: HarnessModels;
+}
+
+/** Any value representable in a JSON document. */
+export type McpJsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | McpJsonValue[]
+  | { [field: string]: McpJsonValue };
+
 /** A server as written in a project .mcp.json file. */
 export interface McpJsonServer {
   type?: "stdio" | "http" | "sse";
@@ -140,12 +216,12 @@ export interface McpJsonServer {
   env?: Record<string, string>;
   url?: string;
   headers?: Record<string, string>;
-  [field: string]: unknown;
+  [field: string]: McpJsonValue | undefined;
 }
 
 export interface McpJsonDocument {
   mcpServers: Record<string, McpJsonServer>;
-  [field: string]: unknown;
+  [field: string]: McpJsonValue | Record<string, McpJsonServer> | undefined;
 }
 
 export interface TranslateMcpJsonOptions {
@@ -165,9 +241,11 @@ export interface McpTranslation {
   format: McpConfigFormat;
   keyPath: [string, ...string[]];
   /** Native servers: an object keyed by name, or an array for array containers. */
-  servers: Record<string, Record<string, unknown>> | Array<Record<string, unknown>>;
+  servers:
+    | Record<string, Record<string, McpJsonValue>>
+    | Record<string, McpJsonValue>[];
   /** servers nested under keyPath, ready to merge into the native config file. */
-  config: Record<string, unknown>;
+  config: Record<string, McpJsonValue>;
   skipped: McpSkippedServer[];
 }
 
@@ -176,6 +254,7 @@ export interface HarnessRootDef {
   env?: string;
   use?: string;
   fallbackEnv?: string;
+  overrideWhen?: string;
   fallback: string;
 }
 
@@ -217,6 +296,7 @@ export interface HarnessDefinition {
   support: HarnessSupport;
   acp?: HarnessAcp;
   mcp: HarnessMcp;
+  models: HarnessModels;
   env: HarnessEnvVar[];
   sources: string[];
 }
@@ -260,10 +340,30 @@ export declare function getHarnessAcp(input: string): HarnessAcpRecord;
 export declare function listHarnessAcp(): HarnessAcpRecord[];
 export declare function getHarnessMcp(input: string): HarnessMcpRecord;
 export declare function listHarnessMcp(): HarnessMcpRecord[];
-export declare function translateMcpJson(input: string, mcpJson: McpJsonDocument | string, options?: TranslateMcpJsonOptions): McpTranslation;
+export declare function getHarnessModels(input: string): HarnessModelsRecord;
+export declare function listHarnessModels(): HarnessModelsRecord[];
+export declare function translateMcpJson(
+  input: string,
+  mcpJson: McpJsonDocument | string,
+  options?: TranslateMcpJsonOptions
+): McpTranslation;
 export declare function getHarnessSupport(input: string): HarnessSupportRecord;
 export declare function listHarnessSupport(): HarnessSupportRecord[];
-export declare function checkHarness(input: string, options?: CheckHarnessOptions): HarnessCheckResult;
-export declare function detectHarnesses(options?: CheckHarnessOptions): HarnessCheckResult[];
-export declare function detectInstalledHarnesses(options?: CheckHarnessOptions): HarnessCheckResult[];
-export declare function detectInstalledAcpLaunches(options?: CheckHarnessOptions): InstalledAcpLaunch[];
+export declare function checkHarness(
+  input: string,
+  options?: CheckHarnessOptions
+): HarnessCheckResult;
+export declare function resolveHarnessTemplate(
+  input: string,
+  template: string,
+  options?: CheckHarnessOptions
+): string | null;
+export declare function detectHarnesses(
+  options?: CheckHarnessOptions
+): HarnessCheckResult[];
+export declare function detectInstalledHarnesses(
+  options?: CheckHarnessOptions
+): HarnessCheckResult[];
+export declare function detectInstalledAcpLaunches(
+  options?: CheckHarnessOptions
+): InstalledAcpLaunch[];

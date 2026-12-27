@@ -14,6 +14,12 @@
       "python": "check_harness"
     },
     {
+      "typescript": "resolveHarnessTemplate",
+      "go": "ResolveHarnessTemplate",
+      "rust": "resolve_harness_template",
+      "python": "resolve_harness_template"
+    },
+    {
       "typescript": "detectHarnesses",
       "go": "DetectHarnesses",
       "rust": "detect_harnesses",
@@ -84,6 +90,18 @@
       "go": "ListHarnessMCP",
       "rust": "list_harness_mcp",
       "python": "list_harness_mcp"
+    },
+    {
+      "typescript": "getHarnessModels",
+      "go": "GetHarnessModels",
+      "rust": "get_harness_models",
+      "python": "get_harness_models"
+    },
+    {
+      "typescript": "listHarnessModels",
+      "go": "ListHarnessModels",
+      "rust": "list_harness_models",
+      "python": "list_harness_models"
     },
     {
       "typescript": "translateMcpJson",
@@ -171,6 +189,11 @@
         "json": "mcp",
         "typescript": "mcp",
         "go": "MCP"
+      },
+      {
+        "json": "models",
+        "typescript": "models",
+        "go": "Models"
       }
     ],
     "HarnessInstallation": [
@@ -219,6 +242,40 @@
         "json": "notes",
         "typescript": "notes",
         "go": "Notes",
+        "nullable": true
+      }
+    ],
+    "HarnessPathSpec": [
+      {
+        "json": "id",
+        "typescript": "id",
+        "go": "ID"
+      },
+      {
+        "json": "category",
+        "typescript": "category",
+        "go": "Category"
+      },
+      {
+        "json": "kind",
+        "typescript": "kind",
+        "go": "Kind"
+      },
+      {
+        "json": "template",
+        "typescript": "template",
+        "go": "Template"
+      },
+      {
+        "json": "shared",
+        "typescript": "shared",
+        "go": "Shared",
+        "nullable": true
+      },
+      {
+        "json": "platforms",
+        "typescript": "platforms",
+        "go": "Platforms",
         "nullable": true
       }
     ],
@@ -329,6 +386,12 @@
         "json": "exists",
         "typescript": "exists",
         "go": "Exists"
+      },
+      {
+        "json": "shared",
+        "typescript": "shared",
+        "go": "Shared",
+        "nullable": true
       }
     ],
     "HarnessCheckResult": [
@@ -557,6 +620,55 @@
         "json": "mcp",
         "typescript": "mcp",
         "go": "MCP"
+      }
+    ],
+    "HarnessModels": [
+      {
+        "json": "status",
+        "typescript": "status",
+        "go": "Status"
+      },
+      {
+        "json": "modelsDev",
+        "typescript": "modelsDev",
+        "go": "ModelsDev"
+      },
+      {
+        "json": "firstParty",
+        "typescript": "firstParty",
+        "go": "FirstParty"
+      },
+      {
+        "json": "sources",
+        "typescript": "sources",
+        "go": "Sources"
+      },
+      {
+        "json": "confidence",
+        "typescript": "confidence",
+        "go": "Confidence"
+      },
+      {
+        "json": "notes",
+        "typescript": "notes",
+        "go": "Notes"
+      }
+    ],
+    "HarnessModelsRecord": [
+      {
+        "json": "key",
+        "typescript": "key",
+        "go": "Key"
+      },
+      {
+        "json": "name",
+        "typescript": "name",
+        "go": "Name"
+      },
+      {
+        "json": "models",
+        "typescript": "models",
+        "go": "Models"
       }
     ],
     "McpTranslation": [

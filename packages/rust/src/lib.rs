@@ -52,8 +52,15 @@ pub struct HarnessPathSpec {
     pub category: String,
     pub kind: String,
     pub template: String,
+    /// True when this location is read or discovered but not owned by the harness.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub shared: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub platforms: Vec<String>,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// One support-related path template.
@@ -188,7 +195,14 @@ pub struct HarnessMcpStdioFormat {
     #[serde(rename = "type", default, skip_serializing_if = "String::is_empty")]
     pub type_: String,
     pub command: String,
-    /// Empty when the command field holds an argv array `[command, ...args]`.
+    /// Encodes the executable and arguments as one string for POSIX shlex.
+    #[serde(
+        rename = "commandFormat",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub command_format: String,
+    /// Names the argument list field (an empty list for shlex).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub args: String,
     /// Empty when the harness cannot set server environment variables.
@@ -264,6 +278,30 @@ pub struct HarnessMcpRecord {
     pub mcp: HarnessMcp,
 }
 
+/// Models hosted by the company behind a harness.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HarnessModels {
+    pub status: String,
+    /// models.dev provider ids that `first_party` is generated from.
+    #[serde(rename = "modelsDev", default, skip_serializing_if = "Vec::is_empty")]
+    pub models_dev: Vec<String>,
+    /// Present only when `status` is `supported`.
+    #[serde(rename = "firstParty", default, skip_serializing_if = "Vec::is_empty")]
+    pub first_party: Vec<String>,
+    pub sources: Vec<String>,
+    pub confidence: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub notes: String,
+}
+
+/// One harness first-party model entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HarnessModelsRecord {
+    pub key: String,
+    pub name: String,
+    pub models: HarnessModels,
+}
+
 /// Options for [`translate_mcp_json`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct McpTranslateOptions {
@@ -311,6 +349,12 @@ pub struct HarnessRootDef {
         skip_serializing_if = "String::is_empty"
     )]
     pub fallback_env: String,
+    #[serde(
+        rename = "overrideWhen",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub override_when: String,
     pub fallback: String,
 }
 
@@ -352,6 +396,7 @@ pub struct HarnessDefinition {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acp: Option<HarnessAcp>,
     pub mcp: HarnessMcp,
+    pub models: HarnessModels,
     pub env: Vec<HarnessEnvVar>,
     pub sources: Vec<String>,
 }
@@ -379,6 +424,8 @@ pub struct ResolvedHarnessPath {
     pub category: String,
     pub kind: String,
     pub template: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub shared: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub platforms: Vec<String>,
     /// `None` when a template placeholder was unresolved (the path is skipped).
@@ -478,6 +525,30 @@ pub fn list_harness_mcp() -> Vec<HarnessMcpRecord> {
             key: harness.key.clone(),
             name: harness.name.clone(),
             mcp: harness.mcp.clone(),
+        })
+        .collect()
+}
+
+/// Returns first-party model metadata for one harness by key or alias.
+pub fn get_harness_models(input: &str) -> Result<HarnessModelsRecord, HarnessError> {
+    let harness = find_harness_definition(input)
+        .ok_or_else(|| HarnessError(format!("Unknown harness: {}", input)))?;
+    Ok(HarnessModelsRecord {
+        key: harness.key.clone(),
+        name: harness.name.clone(),
+        models: harness.models.clone(),
+    })
+}
+
+/// Returns first-party model metadata for all harnesses.
+pub fn list_harness_models() -> Vec<HarnessModelsRecord> {
+    matrix()
+        .harnesses
+        .iter()
+        .map(|harness| HarnessModelsRecord {
+            key: harness.key.clone(),
+            name: harness.name.clone(),
+            models: harness.models.clone(),
         })
         .collect()
 }
@@ -619,7 +690,17 @@ fn translate_mcp_server(
         };
         let args = optional_strings(server.get("args")).ok_or("invalid args")?;
         let env = optional_string_map(server.get("env")).ok_or("invalid env")?;
-        if target.args.is_empty() {
+        if target.command_format == "shlex" {
+            let quoted = std::iter::once(command.as_str())
+                .chain(args.iter().map(|arg| arg.as_str().unwrap()))
+                .map(|word| format!("'{}'", word.replace('\'', "'\"'\"'")))
+                .collect::<Vec<_>>()
+                .join(" ");
+            entry.insert(target.command.clone(), Value::String(quoted));
+            if !target.args.is_empty() {
+                entry.insert(target.args.clone(), Value::Array(Vec::new()));
+            }
+        } else if target.args.is_empty() {
             let mut argv = vec![Value::String(command)];
             argv.extend(args);
             entry.insert(target.command.clone(), Value::Array(argv));
@@ -720,8 +801,11 @@ pub fn check_harness(
     let env = resolve_harness_roots(&harness, &base_env);
     let executable_path = find_executable(&harness.executables, &env, false);
     let paths = resolve_paths(&harness, &env);
-    let matched_paths: Vec<ResolvedHarnessPath> =
-        paths.iter().filter(|p| p.exists).cloned().collect();
+    let matched_paths: Vec<ResolvedHarnessPath> = paths
+        .iter()
+        .filter(|p| p.exists && !p.shared)
+        .cloned()
+        .collect();
     let mut reasons: Vec<String> = Vec::new();
 
     if let Some(ref exe) = executable_path {
@@ -746,6 +830,25 @@ pub fn check_harness(
         matched_paths,
         reasons,
     })
+}
+
+/// Resolves a registry path template, such as a support or MCP path, for one
+/// harness, using the same base variables and harness roots as
+/// [`check_harness`]. Returns `None` when a placeholder cannot be resolved.
+/// Nothing is checked on disk.
+///
+/// Returns [`HarnessError`] with the message `"Unknown harness: <input>"` if
+/// the key/alias is not found.
+pub fn resolve_harness_template(
+    input: &str,
+    template: &str,
+    options: CheckOptions,
+) -> Result<Option<String>, HarnessError> {
+    let harness = find_harness_definition(input)
+        .ok_or_else(|| HarnessError(format!("Unknown harness: {}", input)))?;
+    let base_env = with_defaults(options.env.as_ref(), options.cwd.as_deref());
+    let env = resolve_harness_roots(&harness, &base_env);
+    Ok(resolve_template(template, &env))
 }
 
 /// Checks every harness in the registry, returning one result per entry.
@@ -845,6 +948,23 @@ fn clone_harness_support_record(harness: &HarnessDefinition) -> HarnessSupportRe
 // Internal: environment defaults
 // ---------------------------------------------------------------------------
 
+fn lookup_env<'a>(
+    env: &'a HashMap<String, String>,
+    key: &str,
+    case_insensitive: bool,
+) -> Option<&'a String> {
+    env.get(key).or_else(|| {
+        if case_insensitive {
+            env.iter()
+                .filter(|(name, _)| name.eq_ignore_ascii_case(key))
+                .min_by_key(|(name, _)| *name)
+                .map(|(_, value)| value)
+        } else {
+            None
+        }
+    })
+}
+
 /// Computes the universal base-variable map (`HOME`, `XDG_*`, `TMPDIR`, `CWD`)
 /// plus any caller-supplied env vars. Harness-specific derived roots are
 /// resolved separately by [`resolve_harness_roots`].
@@ -857,26 +977,15 @@ fn with_defaults(
         None => std::env::vars().collect(),
     };
 
-    let home = {
-        let h = out.get("HOME").map(|s| s.as_str()).unwrap_or("");
-        if !h.is_empty() {
-            h.to_string()
-        } else {
-            std::env::var("HOME")
-                .ok()
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| "/".to_string())
-        }
-    };
+    let userprofile = lookup_env(&out, "USERPROFILE", cfg!(windows)).filter(|s| !s.is_empty());
+    let home = lookup_env(&out, "HOME", cfg!(windows))
+        .filter(|s| !s.is_empty())
+        .or(userprofile.filter(|_| cfg!(windows)))
+        .cloned()
+        .or_else(|| std::env::home_dir().map(|p| p.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| "/".to_string());
 
-    let userprofile = {
-        let up = out.get("USERPROFILE").map(|s| s.as_str()).unwrap_or("");
-        if !up.is_empty() {
-            up.to_string()
-        } else {
-            home.clone()
-        }
-    };
+    let userprofile = userprofile.cloned().unwrap_or_else(|| home.clone());
 
     let xdg_config_home = out
         .get("XDG_CONFIG_HOME")
@@ -938,16 +1047,18 @@ fn resolve_harness_roots(
     let mut out = base_env.clone();
 
     for root in &harness.roots {
-        let env_val = if root.env.is_empty() {
+        let overrides_enabled = root.override_when.is_empty()
+            || lookup_env(base_env, &root.override_when, cfg!(windows)).is_some();
+        let env_val = if !overrides_enabled || root.env.is_empty() {
             None
         } else {
-            base_env.get(&root.env).map(|s| s.as_str())
+            lookup_env(base_env, &root.env, cfg!(windows)).map(String::as_str)
         };
         let env_val_nonempty = env_val.filter(|s| !s.is_empty());
-        let fallback_env_val = if root.fallback_env.is_empty() {
+        let fallback_env_val = if !overrides_enabled || root.fallback_env.is_empty() {
             None
         } else {
-            base_env.get(&root.fallback_env).filter(|s| !s.is_empty())
+            lookup_env(base_env, &root.fallback_env, cfg!(windows)).filter(|s| !s.is_empty())
         };
 
         let value: Option<String> = if !root.env.is_empty() {
@@ -1104,6 +1215,8 @@ fn current_platform() -> &'static str {
         "win32"
     } else if cfg!(target_os = "freebsd") {
         "freebsd"
+    } else if cfg!(target_os = "openbsd") {
+        "openbsd"
     } else {
         "unknown"
     }
@@ -1166,6 +1279,7 @@ fn resolve_paths(
                 category: entry.category.clone(),
                 kind: entry.kind.clone(),
                 template: entry.template.clone(),
+                shared: entry.shared,
                 platforms: entry.platforms.clone(),
                 path: resolved,
                 exists,
@@ -1224,6 +1338,21 @@ fn find_executable(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lookup_env_prefers_exact_case_and_only_folds_on_windows() {
+        let mut env = HashMap::from([("aiwg_artifacts_path".to_string(), "/corpus".to_string())]);
+        assert!(lookup_env(&env, "AIWG_ARTIFACTS_PATH", false).is_none());
+        assert_eq!(
+            lookup_env(&env, "AIWG_ARTIFACTS_PATH", true).map(String::as_str),
+            Some("/corpus")
+        );
+        env.insert("AIWG_ARTIFACTS_PATH".to_string(), String::new());
+        assert_eq!(
+            lookup_env(&env, "AIWG_ARTIFACTS_PATH", true).map(String::as_str),
+            Some("")
+        );
+    }
 
     #[test]
     fn normalize_path_basic() {

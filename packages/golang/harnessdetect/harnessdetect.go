@@ -89,10 +89,12 @@ type HarnessEnvVar struct {
 
 // HarnessPathSpec is one path template to check for a harness.
 type HarnessPathSpec struct {
-	ID        string   `json:"id"`
-	Category  string   `json:"category"`
-	Kind      string   `json:"kind"`
-	Template  string   `json:"template"`
+	ID       string `json:"id"`
+	Category string `json:"category"`
+	Kind     string `json:"kind"`
+	Template string `json:"template"`
+	// Shared marks a location the harness reads or discovers but does not own.
+	Shared    bool     `json:"shared,omitempty"`
 	Platforms []string `json:"platforms,omitempty"`
 }
 
@@ -163,7 +165,11 @@ func (a HarnessACP) MarshalJSON() ([]byte, error) {
 	if a.InstalledLaunches != nil {
 		out.InstalledLaunches = &a.InstalledLaunches
 	}
-	return json.Marshal(out)
+	data, err := json.Marshal(out)
+	if err != nil {
+		return nil, fmt.Errorf("marshal HarnessACP: %w", err)
+	}
+	return data, nil
 }
 
 // InstalledACPLaunch is a runnable ACP launch for an installed harness.
@@ -184,11 +190,12 @@ type HarnessACPRecord struct {
 
 // HarnessRootDef declares a derived template variable for a harness.
 type HarnessRootDef struct {
-	Name        string `json:"name"`
-	Env         string `json:"env,omitempty"`
-	Use         string `json:"use,omitempty"`
-	Fallback    string `json:"fallback"`
-	FallbackEnv string `json:"fallbackEnv,omitempty"`
+	Name         string `json:"name"`
+	Env          string `json:"env,omitempty"`
+	Use          string `json:"use,omitempty"`
+	Fallback     string `json:"fallback"`
+	FallbackEnv  string `json:"fallbackEnv,omitempty"`
+	OverrideWhen string `json:"overrideWhen,omitempty"`
 }
 
 // HarnessInstallation describes one documented installation method.
@@ -217,6 +224,7 @@ type HarnessDefinition struct {
 	Support       HarnessSupport        `json:"support"`
 	ACP           *HarnessACP           `json:"acp,omitempty"`
 	MCP           HarnessMCP            `json:"mcp"`
+	Models        HarnessModels         `json:"models"`
 	Env           []HarnessEnvVar       `json:"env"`
 	Sources       []string              `json:"sources"`
 	Installations []HarnessInstallation `json:"installations"`
@@ -423,6 +431,7 @@ func clonePathSpecs(paths []HarnessPathSpec) []HarnessPathSpec {
 			Category:  path.Category,
 			Kind:      path.Kind,
 			Template:  path.Template,
+			Shared:    path.Shared,
 			Platforms: slices.Clone(path.Platforms),
 		}
 	}
@@ -458,6 +467,7 @@ func cloneHarnessDefinition(h HarnessDefinition) HarnessDefinition {
 		Support:       cloneSupport(h.Support),
 		ACP:           cloneACP(h.ACP),
 		MCP:           cloneMCP(h.MCP),
+		Models:        cloneModels(h.Models),
 		Env:           slices.Clone(h.Env),
 		Sources:       slices.Clone(h.Sources),
 		Installations: cloneInstallations(h.Installations),
@@ -473,6 +483,7 @@ func cloneResolvedPaths(paths []ResolvedHarnessPath) []ResolvedHarnessPath {
 				Category:  path.Category,
 				Kind:      path.Kind,
 				Template:  path.Template,
+				Shared:    path.Shared,
 				Platforms: slices.Clone(path.Platforms),
 			},
 			Path:   path.Path,
@@ -522,7 +533,7 @@ func CheckHarness(input string, options CheckOptions) (HarnessCheckResult, error
 	}
 
 	for _, entry := range paths {
-		if entry.Exists {
+		if entry.Exists && !entry.Shared {
 			matchedPaths = append(matchedPaths, entry)
 			reasons = append(reasons, entry.Category+":"+entry.ID)
 		}
@@ -538,6 +549,19 @@ func CheckHarness(input string, options CheckOptions) (HarnessCheckResult, error
 		MatchedPaths:   cloneResolvedPaths(matchedPaths),
 		Reasons:        slices.Clone(reasons),
 	}, nil
+}
+
+// ResolveHarnessTemplate resolves a registry path template, such as a support
+// or MCP path, for one harness, using the same base variables and harness roots
+// as CheckHarness. It returns "" when a placeholder cannot be resolved. Nothing
+// is checked on disk.
+func ResolveHarnessTemplate(input, template string, options CheckOptions) (string, error) {
+	harness, ok := getHarnessDefinition(input)
+	if !ok {
+		return "", errors.New("Unknown harness: " + input)
+	}
+	env := resolveHarnessRoots(harness, withDefaults(options.Env, options.CWD))
+	return resolveTemplate(template, env), nil
 }
 
 // DetectHarnesses checks every harness in the matrix.
@@ -557,7 +581,7 @@ func DetectHarnesses(options CheckOptions) ([]HarnessCheckResult, error) {
 // DetectInstalledHarnesses returns the subset of DetectHarnesses
 // results whose Installed field is true. It is equivalent to
 // DetectHarnesses followed by a filter on Installed, but more
-// ergonomic for the common case of "give me the installed harnesses."
+// ergonomic for the common case of "give me the installed harnesses.".
 func DetectInstalledHarnesses(options CheckOptions) ([]HarnessCheckResult, error) {
 	all, err := DetectHarnesses(options)
 	if err != nil {
@@ -634,6 +658,9 @@ func withDefaults(env map[string]string, cwd string) map[string]string {
 	}
 
 	home := envValue(env, "HOME")
+	if home == "" && runtime.GOOS == "windows" {
+		home = envValue(env, "USERPROFILE")
+	}
 	if home == "" {
 		home, _ = os.UserHomeDir()
 	}
@@ -698,16 +725,21 @@ func resolveHarnessRoots(harness HarnessDefinition, baseEnv map[string]string) m
 
 	for _, root := range harness.Roots {
 		var value string
+		overridesEnabled := root.OverrideWhen == ""
+		if !overridesEnabled {
+			_, overridesEnabled = lookupEnv(baseEnv, root.OverrideWhen)
+		}
 		envVal := ""
-		if root.Env != "" {
+		if overridesEnabled && root.Env != "" {
 			envVal = envValue(baseEnv, root.Env)
 		}
 		fallbackEnvVal := ""
-		if root.FallbackEnv != "" {
+		if overridesEnabled && root.FallbackEnv != "" {
 			fallbackEnvVal = envValue(baseEnv, root.FallbackEnv)
 		}
 
-		if root.Env != "" && envVal != "" {
+		switch {
+		case root.Env != "" && envVal != "":
 			// Env var is set. Resolve the "use" template if provided,
 			// otherwise use the env var value directly.
 			if root.Use != "" {
@@ -721,10 +753,10 @@ func resolveHarnessRoots(harness HarnessDefinition, baseEnv map[string]string) m
 			} else {
 				value = envVal
 			}
-		} else if root.FallbackEnv != "" && fallbackEnvVal != "" {
+		case root.FallbackEnv != "" && fallbackEnvVal != "":
 			// Use the documented legacy override before the static fallback.
 			value = fallbackEnvVal
-		} else {
+		default:
 			// Env vars are not set. Resolve the fallback template.
 			value = resolveTemplate(root.Fallback, out)
 		}
@@ -840,6 +872,7 @@ func resolvePaths(harness HarnessDefinition, env map[string]string) []ResolvedHa
 				Category:  entry.Category,
 				Kind:      entry.Kind,
 				Template:  entry.Template,
+				Shared:    entry.Shared,
 				Platforms: slices.Clone(entry.Platforms),
 			},
 			Path:   stringPointerOrNil(resolved),

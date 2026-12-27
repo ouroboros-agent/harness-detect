@@ -17,18 +17,22 @@ const makeFile = (filePath, content = "fixture") => {
 
 const makeExecutable = (binDir, name) => {
   assert.equal(path.basename(name), name, "executable must be a basename");
+
   const executablePath = path.join(
     binDir,
     process.platform === "win32" ? `${name}.EXE` : name
   );
+
   makeFile(executablePath, "#!/bin/sh\nexit 0\n");
   fs.chmodSync(executablePath, 0o755);
+
   return executablePath;
 };
 
 const makeFixtureForPath = (entry) => {
   if (entry.kind === "dir") {
     makeDir(entry.path);
+
     return;
   }
 
@@ -83,7 +87,9 @@ const isWithinRoot = (rootDir, candidate) => {
   if (!candidate) {
     return false;
   }
+
   const relative = path.relative(rootDir, candidate);
+
   return (
     relative !== ".." &&
     !relative.startsWith(`..${path.sep}`) &&
@@ -95,6 +101,7 @@ const isolated = (run) => {
   const rootDir = fs.mkdtempSync(
     path.join(os.tmpdir(), "harness-detect-smoke-")
   );
+
   try {
     return run(rootDir, buildEnv(rootDir));
   } finally {
@@ -110,9 +117,15 @@ export const runSmoke = (harnesses = listHarnesses(), check = checkHarness) => {
   for (const harness of harnesses) {
     const signals = isolated((rootDir, { env, cwd }) => {
       const initial = check(harness.key, { cwd, env });
+
       const fixtureable = initial.paths.filter((entry) =>
         isWithinRoot(rootDir, entry.path)
       );
+
+      const evidenceFixtureable = fixtureable.filter(
+        (entry) => entry.shared !== true
+      );
+
       for (const entry of initial.paths.filter(
         (candidate) => !isWithinRoot(rootDir, candidate.path)
       )) {
@@ -122,9 +135,20 @@ export const runSmoke = (harnesses = listHarnesses(), check = checkHarness) => {
           reason: entry.path ? "path outside fixture tree" : "unresolved path",
         });
       }
+
+      for (const entry of fixtureable.filter(
+        (candidate) => candidate.shared === true
+      )) {
+        skipped.push({
+          key: harness.key,
+          pathId: entry.id,
+          reason: "shared path is not installation evidence",
+        });
+      }
+
       return [
         ...harness.executables.map((name) => ({ executable: name })),
-        ...fixtureable.map((entry) => ({ pathId: entry.id })),
+        ...evidenceFixtureable.map((entry) => ({ pathId: entry.id })),
       ];
     });
 
@@ -170,6 +194,7 @@ export const runSmoke = (harnesses = listHarnesses(), check = checkHarness) => {
           const entry = before.paths.find(
             (candidate) => candidate.id === signal.pathId
           );
+
           assert.ok(
             isWithinRoot(rootDir, entry?.path),
             "fixture path must remain inside its temporary tree"
@@ -193,11 +218,65 @@ export const runSmoke = (harnesses = listHarnesses(), check = checkHarness) => {
             `${harness.key}: expected path match ${signal.pathId}`
           );
         }
+
         scenarios.push({ key: harness.key, ...signal });
       });
     }
+
     exercised.push(harness.key);
   }
+
+  if (harnesses.some((harness) => harness.key === "crush")) {
+    isolated((rootDir, { env, cwd }) => {
+      const before = check("crush", { cwd, env });
+
+      const entry = before.paths.find(
+        (candidate) => candidate.id === "project-claude-skills"
+      );
+
+      if (!isWithinRoot(rootDir, entry?.path)) {
+        skipped.push({
+          key: "crush",
+          pathId: "project-claude-skills",
+          reason: entry?.path
+            ? "shared fixture path outside fixture tree"
+            : "unresolved shared fixture path",
+        });
+
+        return;
+      }
+
+      assert.equal(
+        entry.shared,
+        true,
+        "crush project-claude-skills must remain marked shared"
+      );
+      makeFixtureForPath(entry);
+      const after = check("crush", { cwd, env });
+
+      const resolved = after.paths.find(
+        (candidate) => candidate.id === entry.id
+      );
+
+      assert.equal(
+        resolved?.exists,
+        true,
+        "created shared path must still be reported in paths"
+      );
+      assert.equal(resolved?.shared, true);
+      assert.ok(
+        !after.matchedPaths.some((match) => match.id === entry.id),
+        "shared path must not enter matchedPaths"
+      );
+      assert.ok(
+        !after.reasons.includes(`${entry.category}:${entry.id}`),
+        "shared path must not emit an installation reason"
+      );
+
+      scenarios.push({ key: "crush", pathId: entry.id, shared: true });
+    });
+  }
+
   return {
     exercised,
     exercisedCount: exercised.length,
@@ -211,6 +290,7 @@ export const runSmoke = (harnesses = listHarnesses(), check = checkHarness) => {
 
 // eslint-disable-next-line unicorn/prefer-import-meta-properties -- Keep Node 18 support for the smoke script.
 const scriptPath = fileURLToPath(import.meta.url);
+
 if (process.argv[1] && path.resolve(process.argv[1]) === scriptPath) {
   console.log(JSON.stringify(runSmoke(), null, 2));
 }

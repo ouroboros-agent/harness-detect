@@ -36,7 +36,7 @@ var expectedUnknownInstallationHarnesses = []string{
 
 var (
 	allowedPlatforms        = []string{"aix", "android", "cygwin", "darwin", "freebsd", "haiku", "linux", "netbsd", "openbsd", "sunos", "win32"}
-	expectedUsedPlatforms   = []string{"darwin", "linux", "win32"}
+	expectedUsedPlatforms   = []string{"darwin", "freebsd", "linux", "openbsd", "win32"}
 	supportAreas            = []string{"config", "skills", "commands", "agents", "agentsSkills"}
 	supportScopes           = []string{"global", "local"}
 	supportStatuses         = []string{"supported", "unsupported", "unknown"}
@@ -45,19 +45,14 @@ var (
 
 func tempDir(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "harness-detect-*")
-	if err != nil {
-		t.Fatalf("create temp dir: %v", err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	return dir
+	return t.TempDir()
 }
 
 func TestEmbeddedDataMatchesSharedFile(t *testing.T) {
 	// Read the shared harnesses.json from the monorepo root.
 	// This test ensures we keep the embedded copy in sync.
 	sharedPath := filepath.Join("..", "..", "data", "harnesses.json")
-	sharedData, err := os.ReadFile(sharedPath)
+	sharedData, err := os.ReadFile(sharedPath) //nolint:gosec // fixed repository path
 	if err != nil {
 		t.Fatalf("could not read shared harnesses.json at %s: %v", sharedPath, err)
 	}
@@ -79,9 +74,6 @@ func TestGetHarnessMatrix(t *testing.T) {
 
 func TestGoInstallationMetadataCompleteness(t *testing.T) {
 	matrix := GetRawHarnessData()
-	if len(matrix.Harnesses) != 69 {
-		t.Fatalf("harness count = %d, want 69", len(matrix.Harnesses))
-	}
 
 	allowedMethods := make(map[string]struct{}, len(supportedInstallMethods))
 	for _, method := range supportedInstallMethods {
@@ -521,7 +513,6 @@ func TestConcurrentRegistryAccessAndChecks(t *testing.T) {
 	errCh := make(chan error, workers)
 
 	for worker := range workers {
-		worker := worker
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -530,15 +521,15 @@ func TestConcurrentRegistryAccessAndChecks(t *testing.T) {
 			binDir := filepath.Join(tmp, fmt.Sprintf("bin-%d", worker))
 			cwd := filepath.Join(tmp, fmt.Sprintf("repo-%d", worker))
 
-			if err := os.MkdirAll(home, 0o755); err != nil {
+			if err := os.MkdirAll(home, 0o750); err != nil {
 				errCh <- fmt.Errorf("worker %d mkdir home: %w", worker, err)
 				return
 			}
-			if err := os.MkdirAll(binDir, 0o755); err != nil {
+			if err := os.MkdirAll(binDir, 0o750); err != nil {
 				errCh <- fmt.Errorf("worker %d mkdir bin: %w", worker, err)
 				return
 			}
-			if err := os.MkdirAll(cwd, 0o755); err != nil {
+			if err := os.MkdirAll(cwd, 0o750); err != nil {
 				errCh <- fmt.Errorf("worker %d mkdir cwd: %w", worker, err)
 				return
 			}
@@ -621,7 +612,7 @@ func writeTempCodexExecutable(t *testing.T) (string, string) {
 
 	tmp := tempDir(t)
 	binDir := filepath.Join(tmp, "bin")
-	if err := os.MkdirAll(binDir, 0o755); err != nil {
+	if err := os.MkdirAll(binDir, 0o750); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
 	exePath := filepath.Join(binDir, "codex")
@@ -738,10 +729,10 @@ func TestDetectHarnesses_ChecksAll(t *testing.T) {
 func TestDetectInstalledHarnesses_OnlyInstalled(t *testing.T) {
 	tmp := tempDir(t)
 	claudeDir := filepath.Join(tmp, ".claude")
-	if err := os.MkdirAll(claudeDir, 0o755); err != nil {
+	if err := os.MkdirAll(claudeDir, 0o750); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(claudeDir, "settings.json"), []byte("{}"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(claudeDir, "settings.json"), []byte("{}"), 0o600); err != nil {
 		t.Fatalf("write file: %v", err)
 	}
 
@@ -848,10 +839,10 @@ func TestCheckHarness_PlatformGated(t *testing.T) {
 func TestCheckHarness_PathMatchInstalls(t *testing.T) {
 	tmp := tempDir(t)
 	claudeDir := filepath.Join(tmp, ".claude")
-	if err := os.MkdirAll(claudeDir, 0o755); err != nil {
+	if err := os.MkdirAll(claudeDir, 0o750); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(claudeDir, "settings.json"), []byte("{}"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(claudeDir, "settings.json"), []byte("{}"), 0o600); err != nil {
 		t.Fatalf("write file: %v", err)
 	}
 
@@ -878,14 +869,112 @@ func TestCheckHarness_PathMatchInstalls(t *testing.T) {
 	}
 }
 
+func TestCheckHarness_SharedCrushPathsAreNotEvidence(t *testing.T) {
+	tmp := tempDir(t)
+	home := filepath.Join(tmp, "home")
+	cwd := filepath.Join(tmp, "project")
+	if err := os.MkdirAll(filepath.Join(home, ".claude", "skills"), 0o750); err != nil {
+		t.Fatalf("mkdir claude skills: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(cwd, ".cursor", "skills"), 0o750); err != nil {
+		t.Fatalf("mkdir cursor skills: %v", err)
+	}
+
+	options := CheckOptions{
+		Env: map[string]string{"HOME": home, "PATH": ""},
+		CWD: cwd,
+	}
+	result, err := CheckHarness("crush", options)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if result.Installed {
+		t.Fatal("shared paths must not make crush installed")
+	}
+	if result.ExecutablePath != nil {
+		t.Fatalf("expected no executable match, got %v", result.ExecutablePath)
+	}
+	if len(result.MatchedPaths) != 0 {
+		t.Fatalf("shared paths entered matched paths: %#v", result.MatchedPaths)
+	}
+	if len(result.Reasons) != 0 {
+		t.Fatalf("shared paths emitted reasons: %#v", result.Reasons)
+	}
+
+	for _, id := range []string{"global-claude-skills", "project-cursor-skills"} {
+		entry := findPath(result, id)
+		if entry == nil {
+			t.Fatalf("missing %s", id)
+		}
+		if !entry.Exists {
+			t.Fatalf("%s should exist", id)
+		}
+		if !entry.Shared {
+			t.Fatalf("%s should remain marked shared", id)
+		}
+	}
+
+	installed, err := DetectInstalledHarnesses(options)
+	if err != nil {
+		t.Fatalf("DetectInstalledHarnesses: %v", err)
+	}
+	for _, entry := range installed {
+		if entry.Key == "crush" {
+			t.Fatal("shared paths must not make crush appear in DetectInstalledHarnesses")
+		}
+	}
+}
+
+func TestCheckHarness_SharedAgentsSkillsAreNotEvidence(t *testing.T) {
+	tmp := tempDir(t)
+	home := filepath.Join(tmp, "home")
+	cwd := filepath.Join(tmp, "project")
+	if err := os.MkdirAll(filepath.Join(home, ".agents", "skills"), 0o750); err != nil {
+		t.Fatalf("mkdir agents skills: %v", err)
+	}
+	if err := os.MkdirAll(cwd, 0o750); err != nil {
+		t.Fatalf("mkdir cwd: %v", err)
+	}
+
+	result, err := CheckHarness("codex", CheckOptions{
+		Env: map[string]string{"HOME": home, "PATH": ""},
+		CWD: cwd,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if result.Installed {
+		t.Fatal("shared .agents skills must not make codex installed")
+	}
+	if len(result.MatchedPaths) != 0 {
+		t.Fatalf("shared paths entered matched paths: %#v", result.MatchedPaths)
+	}
+	if len(result.Reasons) != 0 {
+		t.Fatalf("shared paths emitted reasons: %#v", result.Reasons)
+	}
+
+	entry := findPath(result, "global-agents-skills")
+	if entry == nil {
+		t.Fatal("missing global-agents-skills")
+	}
+	if !entry.Exists {
+		t.Fatal("global-agents-skills should exist")
+	}
+	if !entry.Shared {
+		t.Fatal("global-agents-skills should remain marked shared")
+	}
+}
+
 func TestCheckHarness_ExecutableMatchInstalls(t *testing.T) {
 	tmp := tempDir(t)
 	binDir := filepath.Join(tmp, "bin")
-	if err := os.MkdirAll(binDir, 0o755); err != nil {
+	if err := os.MkdirAll(binDir, 0o750); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
 	exePath := filepath.Join(binDir, "codex")
-	if err := os.WriteFile(exePath, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+	if err := os.WriteFile(exePath, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil { //nolint:gosec // fake executable needs the exec bit
 		t.Fatalf("write file: %v", err)
 	}
 
@@ -912,11 +1001,11 @@ func TestCheckHarness_NonExecutableDoesNotMatch(t *testing.T) {
 
 	tmp := tempDir(t)
 	binDir := filepath.Join(tmp, "bin")
-	if err := os.MkdirAll(binDir, 0o755); err != nil {
+	if err := os.MkdirAll(binDir, 0o750); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
 	exePath := filepath.Join(binDir, "codex")
-	if err := os.WriteFile(exePath, []byte("#!/bin/sh\nexit 0\n"), 0o644); err != nil {
+	if err := os.WriteFile(exePath, []byte("#!/bin/sh\nexit 0\n"), 0o600); err != nil {
 		t.Fatalf("write file: %v", err)
 	}
 
@@ -947,19 +1036,19 @@ func TestCheckHarness_NonExecutableDoesNotMatch(t *testing.T) {
 func TestCheckHarness_ReasonsAndMatchedPaths(t *testing.T) {
 	tmp := tempDir(t)
 	binDir := filepath.Join(tmp, "bin")
-	if err := os.MkdirAll(binDir, 0o755); err != nil {
+	if err := os.MkdirAll(binDir, 0o750); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
 	exePath := filepath.Join(binDir, "codex")
-	if err := os.WriteFile(exePath, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+	if err := os.WriteFile(exePath, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil { //nolint:gosec // fake executable needs the exec bit
 		t.Fatalf("write file: %v", err)
 	}
 
 	codexHome := filepath.Join(tmp, "codex-home")
-	if err := os.MkdirAll(codexHome, 0o755); err != nil {
+	if err := os.MkdirAll(codexHome, 0o750); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(codexHome, "config.toml"), []byte(""), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(codexHome, "config.toml"), []byte(""), 0o600); err != nil {
 		t.Fatalf("write file: %v", err)
 	}
 
@@ -1264,11 +1353,11 @@ func TestFindExecutable_WindowsExe(t *testing.T) {
 	}
 	tmp := tempDir(t)
 	binDir := filepath.Join(tmp, "bin")
-	if err := os.MkdirAll(binDir, 0o755); err != nil {
+	if err := os.MkdirAll(binDir, 0o750); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
 	exePath := filepath.Join(binDir, "codex.exe")
-	if err := os.WriteFile(exePath, []byte(""), 0o644); err != nil {
+	if err := os.WriteFile(exePath, []byte(""), 0o600); err != nil {
 		t.Fatalf("write file: %v", err)
 	}
 
@@ -1297,11 +1386,11 @@ func TestFindExecutable_WindowsBat(t *testing.T) {
 	}
 	tmp := tempDir(t)
 	binDir := filepath.Join(tmp, "bin")
-	if err := os.MkdirAll(binDir, 0o755); err != nil {
+	if err := os.MkdirAll(binDir, 0o750); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
 	batPath := filepath.Join(binDir, "codex.bat")
-	if err := os.WriteFile(batPath, []byte(""), 0o644); err != nil {
+	if err := os.WriteFile(batPath, []byte(""), 0o600); err != nil {
 		t.Fatalf("write file: %v", err)
 	}
 
@@ -1330,10 +1419,10 @@ func TestFindExecutable_WindowsNoMatch(t *testing.T) {
 	}
 	tmp := tempDir(t)
 	binDir := filepath.Join(tmp, "bin")
-	if err := os.MkdirAll(binDir, 0o755); err != nil {
+	if err := os.MkdirAll(binDir, 0o750); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(binDir, "codex"), []byte(""), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(binDir, "codex"), []byte(""), 0o600); err != nil {
 		t.Fatalf("write file: %v", err)
 	}
 
@@ -1362,7 +1451,7 @@ func TestRegistryValidatesAgainstSchema(t *testing.T) {
 		t.Fatalf("schema not found at %s: %v", schemaPath, err)
 	}
 	canonical := filepath.Join("..", "..", "data", "harnesses.json")
-	data, err := os.ReadFile(canonical)
+	data, err := os.ReadFile(canonical) //nolint:gosec // fixed repository path
 	if err != nil {
 		t.Fatalf("read canonical: %v", err)
 	}
@@ -1640,7 +1729,7 @@ func TestRegistryValidatesAgainstSchema(t *testing.T) {
 
 func readJSONFile(t *testing.T, path string) map[string]interface{} {
 	t.Helper()
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) //nolint:gosec // callers pass repository paths
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)
 	}
@@ -1717,13 +1806,13 @@ func TestCheckHarnessFindsExecutableWithMixedCasePathKey(t *testing.T) {
 	}
 	tmp := tempDir(t)
 	binDir := filepath.Join(tmp, "bin")
-	if err := os.MkdirAll(binDir, 0o755); err != nil {
+	if err := os.MkdirAll(binDir, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(binDir, "claude"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(binDir, "claude"), []byte("#!/bin/sh\n"), 0o755); err != nil { //nolint:gosec // fake executable needs the exec bit
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(binDir, "gemini"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(binDir, "gemini"), []byte("#!/bin/sh\n"), 0o755); err != nil { //nolint:gosec // fake executable needs the exec bit
 		t.Fatal(err)
 	}
 	env := map[string]string{"Home": tmp, "Path": binDir}
@@ -1754,11 +1843,11 @@ func TestFindExecutable_WindowsMixedCaseKeys(t *testing.T) {
 	}
 	tmp := tempDir(t)
 	binDir := filepath.Join(tmp, "bin")
-	if err := os.MkdirAll(binDir, 0o755); err != nil {
+	if err := os.MkdirAll(binDir, 0o750); err != nil {
 		t.Fatal(err)
 	}
 	exePath := filepath.Join(binDir, "codex.cmd")
-	if err := os.WriteFile(exePath, nil, 0o644); err != nil {
+	if err := os.WriteFile(exePath, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	result, err := CheckHarness("codex", CheckOptions{

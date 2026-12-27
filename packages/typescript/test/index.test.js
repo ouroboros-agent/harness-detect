@@ -13,8 +13,10 @@ import {
   detectInstalledHarnesses,
   getHarnessMatrix,
   getHarnessMcp,
+  getHarnessModels,
   getHarnessSupport,
   listHarnessMcp,
+  listHarnessModels,
   translateMcpJson,
   getRawHarnessData,
   listHarnesses,
@@ -35,13 +37,17 @@ const LOCKED_RUNTIME_EXPORTS = [
   "listHarnesses",
   "getHarnessMcp",
   "listHarnessMcp",
+  "getHarnessModels",
+  "listHarnessModels",
   "translateMcpJson",
+  "resolveHarnessTemplate",
 ];
 
 const SHARED_REGISTRY_URL = new URL(
   "../../data/harnesses.json",
   import.meta.url
 );
+
 const PACKAGED_REGISTRY_URL = new URL(
   "../data/harnesses.json",
   import.meta.url
@@ -89,16 +95,32 @@ test("getHarnessMatrix remains a compatibility alias for raw harness data", () =
   assert.deepEqual(getHarnessMatrix(), getRawHarnessData());
 });
 
+test("warp macOS app bundle is declared as a directory", () => {
+  const warp = getHarnessMatrix().harnesses.find(
+    (harness) => harness.key === "warp"
+  );
+
+  assert.ok(warp, "warp must exist in getHarnessMatrix()");
+
+  const appMacos = warp.paths.find((entry) => entry.id === "app-macos");
+
+  assert.equal(appMacos?.template, "/Applications/Warp.app");
+  assert.equal(appMacos?.kind, "dir");
+});
+
 test("public registry surfaces expose defensive installation clones", () => {
   const canonical = getRawHarnessData();
+
   const canonicalCodex = canonical.harnesses.find(
     (harness) => harness.key === "codex"
   );
+
   assert.ok(canonicalCodex, "codex must exist in canonical registry");
 
   const matrixCodex = getHarnessMatrix().harnesses.find(
     (harness) => harness.key === "codex"
   );
+
   const listedCodex = listHarnesses().find(
     (harness) => harness.key === "codex"
   );
@@ -120,6 +142,7 @@ test("public registry surfaces expose defensive installation clones", () => {
   const matrixAgain = getHarnessMatrix().harnesses.find(
     (harness) => harness.key === "codex"
   );
+
   const listedAgain = listHarnesses().find(
     (harness) => harness.key === "codex"
   );
@@ -140,6 +163,7 @@ test("support APIs return defensive deep clones", () => {
   const canonicalCodex = getRawHarnessData().harnesses.find(
     (harness) => harness.key === "codex"
   );
+
   assert.ok(canonicalCodex?.support, "codex must expose support metadata");
 
   const first = getHarnessSupport("codex");
@@ -164,6 +188,7 @@ test("support APIs return defensive deep clones", () => {
   });
 
   const third = getHarnessSupport("codex");
+
   const listedAgain = listHarnessSupport().find(
     (harness) => harness.key === "codex"
   );
@@ -275,6 +300,34 @@ test("checkHarness resolves harness-specific derived roots", () => {
   assert.equal(sessions?.path, "/tmp/hermes-home/sessions");
 });
 
+test("checkHarness resolves Windows root overrides without case sensitivity", () => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { value: "win32" });
+
+  try {
+    const options = {
+      cwd: "/repo",
+      env: {
+        HOME: "/home",
+        PATH: "",
+        aiwg_artifacts_path: "/primary",
+        aiwg_project_artifacts_path: "/legacy",
+      },
+    };
+
+    const getPath = () =>
+      checkHarness("aiwg", options).paths.find(
+        (entry) => entry.id === "relocated-project-config"
+      )?.path;
+
+    assert.equal(getPath(), path.normalize("/primary/aiwg.config"));
+    options.env.AIWG_ARTIFACTS_PATH = "";
+    assert.equal(getPath(), path.normalize("/legacy/aiwg.config"));
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+  }
+});
+
 test("checkHarness expands tilde root overrides", () => {
   const result = checkHarness("prime-agent", {
     cwd: "/repo",
@@ -287,6 +340,26 @@ test("checkHarness expands tilde root overrides", () => {
 
   const settings = result.paths.find((entry) => entry.id === "global-settings");
   assert.equal(settings?.path, "/Users/test/prime-agent/settings.json");
+});
+
+test("checkHarness gates Proliferate dev overrides on flag presence", () => {
+  const env = {
+    HOME: "/Users/test",
+    PATH: "",
+    PROLIFERATE_DEV_HOME: "/tmp/proliferate-dev-home",
+  };
+
+  const options = { cwd: "/repo", env };
+
+  const devConfigPath = () =>
+    checkHarness("proliferate", options).paths.find(
+      (entry) => entry.id === "development-config"
+    )?.path;
+
+  assert.equal(devConfigPath(), "/Users/test/.proliferate-local/config.json");
+
+  env.PROLIFERATE_DEV = "";
+  assert.equal(devConfigPath(), "/tmp/proliferate-dev-home/config.json");
 });
 
 test("checkHarness honors Prime Agent session override precedence", () => {
@@ -309,6 +382,7 @@ test("aliases map to the same harness", () => {
     cwd: "/repo",
     env: { HOME: "/Users/test", PATH: "" },
   });
+
   const byAlias = checkHarness("claude", {
     cwd: "/repo",
     env: { HOME: "/Users/test", PATH: "" },
@@ -322,11 +396,13 @@ test("detectHarnesses checks the whole registry", () => {
     cwd: "/repo",
     env: { HOME: "/Users/test", PATH: "" },
   });
+
   assert.equal(all.length, listHarnesses().length);
 });
 
 test("detectInstalledHarnesses returns only installed harnesses", () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "harness-test-"));
+
   try {
     const claudeDir = path.join(tmp, ".claude");
     fs.mkdirSync(claudeDir, { recursive: true });
@@ -336,6 +412,7 @@ test("detectInstalledHarnesses returns only installed harnesses", () => {
       cwd: "/repo",
       env: { HOME: tmp, PATH: "" },
     });
+
     const all = detectHarnesses({ cwd: "/repo", env: { HOME: tmp, PATH: "" } });
     const installedViaFilter = all.filter((r) => r.installed);
 
@@ -344,6 +421,7 @@ test("detectInstalledHarnesses returns only installed harnesses", () => {
       installedViaFilter.length,
       "detectInstalledHarnesses must match detectHarnesses().filter(installed)"
     );
+
     for (const r of installed) {
       assert.equal(
         r.installed,
@@ -351,6 +429,7 @@ test("detectInstalledHarnesses returns only installed harnesses", () => {
         "every entry in detectInstalledHarnesses must be installed"
       );
     }
+
     assert.ok(
       installed.some((r) => r.key === "claude-code"),
       "claude-code should be installed in this fixture"
@@ -372,6 +451,7 @@ test("unresolved env placeholder yields null path", () => {
     cwd: "/repo",
     env: { HOME: "/Users/test", PATH: "" },
   });
+
   const dataRoot = result.paths.find((p) => p.id === "data-root-env");
   assert.equal(dataRoot.path, null);
   assert.equal(dataRoot.exists, false);
@@ -382,11 +462,13 @@ test("platform-gated entries are included on matching platform", () => {
     cwd: "/repo",
     env: { HOME: "/Users/test", PATH: "" },
   });
+
   const appMacos = result.paths.find((p) => p.id === "app-macos");
 
   if (process.platform === "darwin") {
     assert.ok(appMacos, "app-macos entry should not be filtered on darwin");
     assert.equal(appMacos.path, "/Applications/Cursor.app");
+
     return;
   }
 
@@ -399,6 +481,7 @@ test("platform-gated entries are included on matching platform", () => {
 
 test("path-only match makes harness installed", () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "harness-test-"));
+
   try {
     const claudeDir = path.join(tmp, ".claude");
     fs.mkdirSync(claudeDir, { recursive: true });
@@ -408,6 +491,7 @@ test("path-only match makes harness installed", () => {
       cwd: "/repo",
       env: { HOME: tmp, PATH: "" },
     });
+
     assert.equal(result.installed, true);
     assert.equal(result.executablePath, null);
     assert.ok(result.matchedPaths.length > 0);
@@ -419,8 +503,78 @@ test("path-only match makes harness installed", () => {
   }
 });
 
+test("shared crush paths resolve but do not count as installation evidence", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "harness-test-"));
+
+  try {
+    const home = path.join(tmp, "home");
+    const cwd = path.join(tmp, "project");
+    fs.mkdirSync(path.join(home, ".claude", "skills"), { recursive: true });
+    fs.mkdirSync(path.join(cwd, ".cursor", "skills"), { recursive: true });
+
+    const result = checkHarness("crush", {
+      cwd,
+      env: { HOME: home, PATH: "" },
+    });
+
+    assert.equal(result.installed, false);
+    assert.equal(result.executablePath, null);
+    assert.deepEqual(result.matchedPaths, []);
+    assert.deepEqual(result.reasons, []);
+
+    for (const id of ["global-claude-skills", "project-cursor-skills"]) {
+      const entry = result.paths.find((candidate) => candidate.id === id);
+      assert.ok(entry, `missing ${id}`);
+      assert.equal(entry.exists, true);
+      assert.equal(entry.shared, true);
+    }
+
+    assert.ok(
+      !detectInstalledHarnesses({
+        cwd,
+        env: { HOME: home, PATH: "" },
+      }).some((entry) => entry.key === "crush"),
+      "shared paths must not make crush appear in detectInstalledHarnesses"
+    );
+  } finally {
+    fs.rmSync(tmp, { force: true, recursive: true });
+  }
+});
+
+test("shared .agents skills paths resolve but do not count as installation evidence", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "harness-test-"));
+
+  try {
+    const home = path.join(tmp, "home");
+    const cwd = path.join(tmp, "project");
+    fs.mkdirSync(path.join(home, ".agents", "skills"), { recursive: true });
+    fs.mkdirSync(cwd, { recursive: true });
+
+    const result = checkHarness("codex", {
+      cwd,
+      env: { HOME: home, PATH: "" },
+    });
+
+    assert.equal(result.installed, false);
+    assert.equal(result.executablePath, null);
+    assert.deepEqual(result.matchedPaths, []);
+    assert.deepEqual(result.reasons, []);
+
+    const entry = result.paths.find(
+      (candidate) => candidate.id === "global-agents-skills"
+    );
+
+    assert.ok(entry, "missing global-agents-skills");
+    assert.equal(entry.exists, true);
+    assert.equal(entry.shared, true);
+  } finally {
+    fs.rmSync(tmp, { force: true, recursive: true });
+  }
+});
+
 test("executable match makes harness installed", () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "harness-test-"));
+
   try {
     const binDir = path.join(tmp, "bin");
     fs.mkdirSync(binDir, { recursive: true });
@@ -432,6 +586,7 @@ test("executable match makes harness installed", () => {
       cwd: "/repo",
       env: { HOME: "/Users/test", PATH: binDir },
     });
+
     assert.equal(result.installed, true);
     assert.equal(result.executablePath, exePath);
   } finally {
@@ -444,6 +599,7 @@ test(
   { skip: process.platform === "win32" },
   () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "harness-test-"));
+
     try {
       const binDir = path.join(tmp, "bin");
       fs.mkdirSync(binDir, { recursive: true });
@@ -466,6 +622,7 @@ test(
 
 test("reasons and matchedPaths are populated for executable and path matches", () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "harness-test-"));
+
   try {
     const binDir = path.join(tmp, "bin");
     fs.mkdirSync(binDir, { recursive: true });
@@ -501,6 +658,7 @@ test("reasons and matchedPaths are populated for executable and path matches", (
 
 test("mutation of CheckHarness result does not affect subsequent calls", () => {
   const options = { cwd: "/repo", env: { HOME: "/Users/test", PATH: "" } };
+
   const platformFixture = {
     darwin: { harness: "cursor", pathId: "app-macos" },
     linux: { harness: "warp", pathId: "config-linux" },
@@ -508,9 +666,11 @@ test("mutation of CheckHarness result does not affect subsequent calls", () => {
 
   const first = checkHarness("claude-code", options);
   const second = checkHarness("claude-code", options);
+
   const platformFirst = platformFixture
     ? checkHarness(platformFixture.harness, options)
     : null;
+
   const platformSecond = platformFixture
     ? checkHarness(platformFixture.harness, options)
     : null;
@@ -560,6 +720,7 @@ test("mutation of CheckHarness result does not affect subsequent calls", () => {
   const platformPath = platformFirst?.paths.find(
     (p) => p.id === platformFixture?.pathId
   );
+
   if (platformFixture) {
     assert.ok(
       platformPath?.platforms,
@@ -632,9 +793,11 @@ test("mutation of CheckHarness result does not affect subsequent calls", () => {
 test("env-var table in docs/configuration.md is in sync with the registry", () => {
   const docsUrl = new URL("../../../docs/configuration.md", import.meta.url);
   const docs = fs.readFileSync(docsUrl, "utf-8");
+
   const match = docs.match(
     /<!-- BEGIN: env-var-table -->(?<table>[\s\S]*?)<!-- END: env-var-table -->/u
   );
+
   assert.ok(match, "docs/configuration.md must contain env-var table markers");
   const tableInDoc = match.groups.table.trim();
 
@@ -642,6 +805,7 @@ test("env-var table in docs/configuration.md is in sync with the registry", () =
     cwd: new URL("..", import.meta.url),
     encoding: "utf-8",
   });
+
   assert.equal(result.status, 0, "generator must exit 0");
   const expected = result.stdout.trim();
 
@@ -656,6 +820,7 @@ const isWindows = process.platform === "win32";
 
 test("Windows: .exe in PATH is detected", { skip: !isWindows }, () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "harness-test-"));
+
   try {
     const binDir = path.join(tmp, "bin");
     fs.mkdirSync(binDir, { recursive: true });
@@ -670,6 +835,7 @@ test("Windows: .exe in PATH is detected", { skip: !isWindows }, () => {
         PATHEXT: ".EXE;.CMD;.BAT;.COM",
       },
     });
+
     assert.equal(result.installed, true);
     assert.equal(result.executablePath, exePath);
   } finally {
@@ -682,6 +848,7 @@ test(
   { skip: !isWindows },
   () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "harness-test-"));
+
     try {
       const binDir = path.join(tmp, "bin");
       fs.mkdirSync(binDir, { recursive: true });
@@ -696,6 +863,7 @@ test(
           PATHEXT: ".EXE;.CMD;.BAT;.COM",
         },
       });
+
       assert.equal(result.installed, true);
       assert.equal(result.executablePath, batPath);
     } finally {
@@ -709,6 +877,7 @@ test(
   { skip: !isWindows },
   () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "harness-test-"));
+
     try {
       const binDir = path.join(tmp, "bin");
       fs.mkdirSync(binDir, { recursive: true });
@@ -718,6 +887,7 @@ test(
         cwd: "/repo",
         env: { HOME: "/Users/test", PATH: binDir, PATHEXT: ".EXE" },
       });
+
       assert.equal(result.installed, false);
       assert.equal(result.executablePath, null);
     } finally {
@@ -731,6 +901,7 @@ test("canonical registry passes schema and semantic validation", () => {
     cwd: new URL("..", import.meta.url),
     encoding: "utf-8",
   });
+
   assert.equal(result.status, 0, result.stderr || result.stdout);
 });
 
@@ -754,50 +925,98 @@ test("registry retains verified installation metadata", () => {
   );
 });
 
-test("detectInstalledAcpLaunches ignores relative PATH entries", { skip: process.platform === "win32" }, () => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "harness-acp-launches-")));
-  const originalCwd = process.cwd();
-  try {
-    for (const dir of ["relative-bin", "absolute-bin"]) {
-      fs.mkdirSync(path.join(root, dir));
-      fs.writeFileSync(path.join(root, dir, "gemini"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+test(
+  "detectInstalledAcpLaunches ignores relative PATH entries",
+  { skip: process.platform === "win32" },
+  () => {
+    const root = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), "harness-acp-launches-"))
+    );
+
+    const originalCwd = process.cwd();
+
+    try {
+      for (const dir of ["relative-bin", "absolute-bin"]) {
+        fs.mkdirSync(path.join(root, dir));
+        fs.writeFileSync(
+          path.join(root, dir, "gemini"),
+          "#!/bin/sh\nexit 0\n",
+          { mode: 0o755 }
+        );
+      }
+
+      process.chdir(root);
+
+      const only = detectInstalledAcpLaunches({
+        env: { HOME: root, PATH: "relative-bin" },
+      });
+
+      assert.deepEqual(only, []);
+
+      const both = detectInstalledAcpLaunches({
+        env: {
+          HOME: root,
+          PATH: ["relative-bin", path.join(root, "absolute-bin")].join(
+            path.delimiter
+          ),
+        },
+      });
+
+      assert.deepEqual(
+        both.map(({ key, command }) => [key, command]),
+        [["gemini-cli", path.join(root, "absolute-bin", "gemini")]]
+      );
+    } finally {
+      process.chdir(originalCwd);
+      fs.rmSync(root, { recursive: true, force: true });
     }
-    process.chdir(root);
-
-    const only = detectInstalledAcpLaunches({ env: { HOME: root, PATH: "relative-bin" } });
-    assert.deepEqual(only, []);
-
-    const both = detectInstalledAcpLaunches({
-      env: { HOME: root, PATH: ["relative-bin", path.join(root, "absolute-bin")].join(path.delimiter) }
-    });
-    assert.deepEqual(both.map(({ key, command }) => [key, command]), [
-      ["gemini-cli", path.join(root, "absolute-bin", "gemini")]
-    ]);
-  } finally {
-    process.chdir(originalCwd);
-    fs.rmSync(root, { recursive: true, force: true });
   }
-});
+);
 
-test("detectInstalledAcpLaunches never reports aider-acp from node alone", { skip: process.platform === "win32" }, () => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "harness-acp-aider-")));
-  try {
-    fs.mkdirSync(path.join(root, "bin"));
-    fs.writeFileSync(path.join(root, "bin", "node"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-    fs.mkdirSync(path.join(root, "dist"));
-    fs.writeFileSync(path.join(root, "dist", "index.js"), "");
-    const found = detectInstalledAcpLaunches({
-      cwd: root,
-      env: { HOME: root, PATH: path.join(root, "bin") }
-    });
-    assert.deepEqual(found, []);
-    const record = getHarnessAcp("aider-acp");
-    assert.equal(record.acp.status, "supported");
-    assert.deepEqual(record.acp.launches, [{ command: "node", args: ["dist/index.js"] }]);
-    assert.deepEqual(record.acp.installedLaunches, []);
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+test(
+  "detectInstalledAcpLaunches never reports aider-acp from node alone",
+  { skip: process.platform === "win32" },
+  () => {
+    const root = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), "harness-acp-aider-"))
+    );
+
+    try {
+      fs.mkdirSync(path.join(root, "bin"));
+      fs.writeFileSync(path.join(root, "bin", "node"), "#!/bin/sh\nexit 0\n", {
+        mode: 0o755,
+      });
+      fs.mkdirSync(path.join(root, "dist"));
+      fs.writeFileSync(path.join(root, "dist", "index.js"), "");
+
+      const found = detectInstalledAcpLaunches({
+        cwd: root,
+        env: { HOME: root, PATH: path.join(root, "bin") },
+      });
+
+      assert.deepEqual(found, []);
+      const record = getHarnessAcp("aider-acp");
+      assert.equal(record.acp.status, "supported");
+      assert.deepEqual(record.acp.launches, [
+        { command: "node", args: ["dist/index.js"] },
+      ]);
+      assert.deepEqual(record.acp.installedLaunches, []);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   }
+);
+
+test("first-party model metadata", () => {
+  const claude = getHarnessModels(" Claude ");
+  assert.equal(claude.key, "claude-code");
+  assert.equal(claude.models.status, "supported");
+  assert.deepEqual(claude.models.modelsDev, ["anthropic"]);
+  assert.ok(claude.models.firstParty.length > 0);
+  claude.models.firstParty.length = 0;
+  assert.ok(getHarnessModels("claude-code").models.firstParty.length > 0);
+  assert.equal(listHarnessModels().length, listHarnesses().length);
+  assert.throws(() => getHarnessModels("not-a-harness"), /Unknown harness/u);
 });
 
 test("MCP metadata and .mcp.json translation", () => {
@@ -807,28 +1026,44 @@ test("MCP metadata and .mcp.json translation", () => {
   claude.mcp.status = "MUTATED";
   assert.equal(getHarnessMcp("claude-code").mcp.status, "supported");
   assert.equal(listHarnessMcp().length, listHarnesses().length);
+  assert.equal(getHarnessMcp("vibe-kanban").mcp.status, "unsupported");
 
   const translation = translateMcpJson(
     "codex",
     JSON.stringify({
       mcpServers: {
         fs: { command: "npx", args: ["-y", "fs"] },
-        legacy: { type: "sse", url: "https://example.com/sse" }
-      }
+        legacy: { type: "sse", url: "https://example.com/sse" },
+      },
     }),
     { scope: "global" }
   );
+
   assert.equal(translation.format, "toml");
-  assert.deepEqual(translation.config, { mcp_servers: { fs: { command: "npx", args: ["-y", "fs"] } } });
-  assert.deepEqual(translation.skipped, [{ name: "legacy", reason: "unsupported transport: sse" }]);
-  assert.throws(() => translateMcpJson("aider", { mcpServers: {} }), /has no file-based MCP config for scope local/);
-  assert.throws(() => translateMcpJson("codex", { servers: {} }), /must be an object with an mcpServers object/);
+  assert.deepEqual(translation.config, {
+    mcp_servers: { fs: { command: "npx", args: ["-y", "fs"] } },
+  });
+  assert.deepEqual(translation.skipped, [
+    { name: "legacy", reason: "unsupported transport: sse" },
+  ]);
+  assert.throws(
+    () => translateMcpJson("aider", { mcpServers: {} }),
+    /has no file-based MCP config for scope local/u
+  );
+  assert.throws(
+    () => translateMcpJson("codex", { servers: {} }),
+    /must be an object with an mcpServers object/u
+  );
 });
 
 test("harness entries expose version and .agents/skills support", () => {
   for (const harness of listHarnesses()) {
-    assert.match(harness.version, /^\S+$/, harness.key);
+    assert.match(harness.version, /^\S+$/u, harness.key);
     assert.ok(harness.support.agentsSkills.global.status, harness.key);
   }
-  assert.equal(getHarnessSupport("codex").support.agentsSkills.local.status, "supported");
+
+  assert.equal(
+    getHarnessSupport("codex").support.agentsSkills.local.status,
+    "supported"
+  );
 });

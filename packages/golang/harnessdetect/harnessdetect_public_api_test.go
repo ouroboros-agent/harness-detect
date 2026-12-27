@@ -16,15 +16,18 @@ var (
 	_ func(string) (harnessdetect.HarnessSupportRecord, error)                                      = harnessdetect.GetHarnessSupport
 	_ func() []harnessdetect.HarnessSupportRecord                                                   = harnessdetect.ListHarnessSupport
 	_ func(string, harnessdetect.CheckOptions) (harnessdetect.HarnessCheckResult, error)            = harnessdetect.CheckHarness
+	_ func(string, string, harnessdetect.CheckOptions) (string, error)                              = harnessdetect.ResolveHarnessTemplate
 	_ func(harnessdetect.CheckOptions) ([]harnessdetect.HarnessCheckResult, error)                  = harnessdetect.DetectHarnesses
 	_ func(harnessdetect.CheckOptions) ([]harnessdetect.HarnessCheckResult, error)                  = harnessdetect.DetectInstalledHarnesses
 	_ func(harnessdetect.CheckOptions) ([]harnessdetect.InstalledACPLaunch, error)                  = harnessdetect.DetectInstalledACPLaunches
 	_ func(string) (harnessdetect.HarnessMCPRecord, error)                                          = harnessdetect.GetHarnessMCP
 	_ func() []harnessdetect.HarnessMCPRecord                                                       = harnessdetect.ListHarnessMCP
+	_ func(string) (harnessdetect.HarnessModelsRecord, error)                                       = harnessdetect.GetHarnessModels
+	_ func() []harnessdetect.HarnessModelsRecord                                                    = harnessdetect.ListHarnessModels
 	_ func(string, []byte, harnessdetect.MCPTranslateOptions) (harnessdetect.MCPTranslation, error) = harnessdetect.TranslateMCPJSON
 
 	_ = harnessdetect.HarnessEnvVar{Name: "NAME", Description: "desc"}
-	_ = harnessdetect.HarnessPathSpec{ID: "id", Category: "config", Kind: "file", Template: "${HOME}/file", Platforms: []string{"darwin"}}
+	_ = harnessdetect.HarnessPathSpec{ID: "id", Category: "config", Kind: "file", Template: "${HOME}/file", Shared: true, Platforms: []string{"darwin"}}
 	_ = harnessdetect.HarnessSupportPath{ID: "id", Kind: "file", Template: "${HOME}/file", Platforms: []string{"darwin"}, Description: "desc"}
 	_ = harnessdetect.HarnessSupportScope{Status: "supported", Paths: []harnessdetect.HarnessSupportPath{{ID: "id", Kind: "file", Template: "${HOME}/file"}}, Sources: []string{"https://example.com"}, Confidence: "official", Notes: "note"}
 	_ = harnessdetect.HarnessSupportArea{Global: harnessdetect.HarnessSupportScope{Status: "supported"}, Local: harnessdetect.HarnessSupportScope{Status: "unsupported"}}
@@ -110,14 +113,16 @@ func TestPublicAPIExportedStructJSONTags(t *testing.T) {
 		"Category":  "category",
 		"Kind":      "kind",
 		"Template":  "template",
+		"Shared":    "shared,omitempty",
 		"Platforms": "platforms,omitempty",
 	})
 	assertJSONTags(t, reflect.TypeOf(harnessdetect.HarnessRootDef{}), map[string]string{
-		"Name":        "name",
-		"Env":         "env,omitempty",
-		"Use":         "use,omitempty",
-		"FallbackEnv": "fallbackEnv,omitempty",
-		"Fallback":    "fallback",
+		"Name":         "name",
+		"Env":          "env,omitempty",
+		"Use":          "use,omitempty",
+		"FallbackEnv":  "fallbackEnv,omitempty",
+		"Fallback":     "fallback",
+		"OverrideWhen": "overrideWhen,omitempty",
 	})
 	assertJSONTags(t, reflect.TypeOf(harnessdetect.HarnessSupportPath{}), map[string]string{
 		"ID":          "id",
@@ -165,6 +170,7 @@ func TestPublicAPIExportedStructJSONTags(t *testing.T) {
 		"Support":       "support",
 		"ACP":           "acp,omitempty",
 		"MCP":           "mcp",
+		"Models":        "models",
 		"Env":           "env",
 		"Sources":       "sources",
 		"Installations": "installations",
@@ -176,6 +182,13 @@ func TestPublicAPIExportedStructJSONTags(t *testing.T) {
 	assertJSONTags(t, reflect.TypeOf(harnessdetect.HarnessMCP{}), map[string]string{
 		"Status": "status", "MCPJSON": "mcpJson", "Global": "global", "Local": "local",
 		"ServerFormat": "serverFormat,omitempty", "Sources": "sources", "Confidence": "confidence", "Notes": "notes,omitempty",
+	})
+	assertJSONTags(t, reflect.TypeOf(harnessdetect.HarnessModels{}), map[string]string{
+		"Status": "status", "ModelsDev": "modelsDev,omitempty", "FirstParty": "firstParty,omitempty",
+		"Sources": "sources", "Confidence": "confidence", "Notes": "notes,omitempty",
+	})
+	assertJSONTags(t, reflect.TypeOf(harnessdetect.HarnessModelsRecord{}), map[string]string{
+		"Key": "key", "Name": "name", "Models": "models",
 	})
 	assertJSONTags(t, reflect.TypeOf(harnessdetect.HarnessMCPServerFormat{}), map[string]string{
 		"Container": "container", "NameField": "nameField,omitempty", "TypeField": "typeField,omitempty",

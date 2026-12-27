@@ -16,6 +16,7 @@ Work from the `harness-detect` repository root. Paths in commands and inline cod
 - Read [AGENTS.md](../../../AGENTS.md), the [harness guide](../../../docs/harness-guide.md), and the registry editing and change-aware validation sections of [maintainers.md](../../../docs/maintainers.md).
 - Inspect [the schema](../../../packages/data/harnesses.schema.json) and a comparable entry in [the canonical registry](../../../packages/data/harnesses.json). Use a real entry for structure, but verify the new harness's facts independently.
 - Search existing keys, names, and aliases before adding an entry. Extend an existing entry if the requested product is already represented. Keep existing keys stable and avoid collisions after trimming and case normalization.
+- When starting from a backlog or issue, follow [the issue-to-PR triage workflow](../../../docs/harness-guide.md#triage-a-harness-request) to prioritize requests, rule out overlap with open PRs, and identify detection collisions before editing.
 - Read the relevant `packages/*/AGENTS.md` before editing package files. Consult [the parity contract](../../../docs/package-guide.md) if behavior or schema changes are necessary.
 
 ## Establish evidence
@@ -26,41 +27,21 @@ For each support category, investigate global and local/project behavior separat
 
 Record the latest released upstream version you verified against in `version` (package registry or GitHub release, no leading `v`; `unknown` only when nothing is published). Prefer `npm view`, PyPI JSON, crates.io, or `gh release list` over memory.
 
-Distinguish evidence that a product reads a shared file from evidence that it is installed. A generic `AGENTS.md`, `.mcp.json`, `.agents/skills`, `.claude/skills`, or parent config directory can be shared by many products. Do not promote shared paths into detection `paths`; keep them in `support` or `mcp` metadata. Assess false positives before adding any path to `paths`. Require at least one verified executable or usable detection path for a new detection entry. If neither can be established, report the evidence gap.
+Distinguish evidence that a product reads a shared file from evidence that it is installed. A generic `AGENTS.md`, `.mcp.json`, `.agents/skills`, `.claude/skills`, or parent config directory can be shared by many products. Do not promote shared paths into unqualified detection `paths`; keep them in `support` or `mcp` metadata when possible. If a read-only discovery location is intentionally retained in `paths`, mark it `shared: true` so it is resolved but not installation evidence. Assess false positives before adding any path to `paths`. Require at least one verified executable or usable non-shared detection path for a new detection entry. If neither can be established, report the evidence gap.
 
 ## Find and research ACP records
 
-Read [the ACP lookup workflow](../../../docs/harness-guide.md#finding-and-updating-acp-records).
-The canonical record is the harness's top-level `acp`, separate from `support`.
-Package consumers use `getHarnessAcp` / `listHarnessAcp` (TypeScript),
-`GetHarnessACP` / `ListHarnessACP` (Go), or `get_harness_acp` /
-`list_harness_acp` (Rust/Python). These return all registered records, including
-adapters and unknowns; missing metadata becomes `unknown` in dedicated getters.
+Read [the ACP lookup workflow](../../../docs/harness-guide.md#finding-and-updating-acp-records). The canonical record is the harness's top-level `acp`, separate from `support`. Package consumers use `getHarnessAcp` / `listHarnessAcp` (TypeScript), `GetHarnessACP` / `ListHarnessACP` (Go), or `get_harness_acp` / `list_harness_acp` (Rust/Python). These return all registered records, including adapters and unknowns; missing metadata becomes `unknown` in dedicated getters.
 
-Check `status`. A supported record has either `launches` or one exact `adapter`
-registry key. Follow that key once; the target owns the launch list. Select the
-launch matching the caller's platform and read both records' `acp.notes` plus
-the owner's `installations` and `env` before describing how to run it. Commands
-and argv are literal; the library does not execute them or expand placeholders.
+Check `status`. A supported record has either `launches` or one exact `adapter` registry key. Follow that key once; the target owns the launch list. Select the launch matching the caller's platform and read both records' `acp.notes` plus the owner's `installations` and `env` before describing how to run it. Commands and argv are literal; the library does not execute them or expand placeholders.
 
-Verify agent/server-side ACP, not merely client integration, MCP, an RFC, or a
-similarly named product. Cite upstream documentation, source, or distribution
-manifests in `acp.sources` with appropriate `confidence`. Record requirements
-such as optional dependencies, bundled versus separate CLIs, authentication,
-working directories, and architecture limits in notes. Keep absent evidence
-`unknown`; only mark `unsupported` with evidence.
+Verify agent/server-side ACP, not merely client integration, MCP, an RFC, or a similarly named product. Cite upstream documentation, source, or distribution manifests in `acp.sources` with appropriate `confidence`. Record requirements such as optional dependencies, bundled versus separate CLIs, authentication, working directories, and architecture limits in notes. Keep absent evidence `unknown`; only mark `unsupported` with evidence.
 
-Add a separate adapter entry for a verified adapter launch. Use its own
-executable for detection, never the host CLI or a generic runtime such as
-`node` or `npx`. Exception to the detection-entry rule above: a documented ACP
-launch record can have empty `executables` and `paths` when there is no portable,
-unambiguous signal, provided `acp.notes` explains the setup limitation. This is
-how the source-only `aider-acp` record is represented. Such records remain
-discoverable through ACP APIs but never count as installed from metadata.
+Add a separate adapter entry for a verified adapter launch. Use its own executable for detection, never the host CLI or a generic runtime such as `node` or `npx`. Exception to the detection-entry rule above: a documented ACP launch record can have empty `executables` and `paths` when there is no portable, unambiguous signal, provided `acp.notes` explains the setup limitation. This is how the source-only `aider-acp` record is represented. Such records remain discoverable through ACP APIs but never count as installed from metadata.
 
 ## Research `.agents/skills` and MCP
 
-`support.agentsSkills` answers exactly one question per scope: does the harness discover Agent Skills (folders with `SKILL.md`) from the shared `.agents/skills` directory **by default**? Supported leaves list `{"id": "global-agents-skills", "kind": "dir", "template": "${HOME}/.agents/skills"}` (global) or `{"id": "project-agents-skills", "kind": "dir", "template": "${CWD}/.agents/skills"}` (local); the validator enforces this. Vendor directories such as `.claude/skills` belong in `support.skills`. Opt-in discovery (a setting that defaults off) is `unsupported` with a note.
+`support.agentsSkills` answers exactly one question per scope: does the harness discover Agent Skills (folders with `SKILL.md`) from the shared `.agents/skills` directory **by default**? Supported leaves list `{"id": "global-agents-skills", "kind": "dir", "template": "${HOME}/.agents/skills"}` (global) or `{"id": "project-agents-skills", "kind": "dir", "template": "${CWD}/.agents/skills"}` (local). If the harness redirects its global lookup with an environment override, use a derived home that defaults to `${HOME}`. Vendor directories such as `.claude/skills` belong in `support.skills`. Opt-in discovery (a setting that defaults off) is `unsupported` with a note.
 
 Read [the MCP workflow](../../../docs/harness-guide.md#finding-and-updating-mcp-records) and [MCP fields](../../../docs/configuration.md#mcp-metadata-mcp). Every entry has explicit `mcp` metadata:
 
@@ -71,6 +52,10 @@ Read [the MCP workflow](../../../docs/harness-guide.md#finding-and-updating-mcp-
 
 Check the result with `translateMcpJson` from `packages/typescript/src/index.js` on a small `.mcp.json` and compare it with the docs' example. ACP adapter records normally keep MCP `unknown`, because ACP clients pass MCP servers per session. The `.mcp.json` translator is generic in every package, so a new harness should need no code; if the docs show a shape `serverFormat` cannot express, extend the schema and all four translators together and add parity cases.
 
+## Research first-party models
+
+Read [the first-party models workflow](../../../docs/harness-guide.md#finding-and-updating-first-party-model-records). `models` lists models the company behind the harness hosts, including third-party models it serves without the user's own key. If the vendor is a models.dev provider, set `modelsDev` and run `mise run models:sync`; otherwise list `firstParty` ids from the vendor's docs with sources. BYOK-only harnesses are `unsupported`; leave unclear cases `unknown`.
+
 ## Author the canonical entry
 
 Edit only `packages/data/harnesses.json`; generate all four package copies later. Preserve surrounding formatting and keep registry `version: 1` for a normal harness addition.
@@ -79,7 +64,7 @@ Edit only `packages/data/harnesses.json`; generate all four package copies later
 - Choose a unique key matching `^[a-z][a-z0-9-]*$`. Use documented executable basenames and aliases that identify this product unambiguously.
 - Each detection path needs `id`, `category`, `kind`, and `template`. Categories are `install`, `config`, `state`, `cache`, or `project`; kinds are `file` or `dir`. Use distinct path IDs within the harness.
 - Use supported `${UPPERCASE_VARIABLE}` templates. Anchor project paths at `${CWD}`; runtime `cwd` comes from the caller or process, not an environment variable. Check current resolver defaults before assuming a placeholder is populated. Unresolved placeholders produce null paths.
-- For a documented root override, define `roots[]` with `name`, `env`, and `fallback`, then reference the derived root in affected paths. Use `use` when the override needs transformation. Keep `env[]` descriptions aligned and preserve both override and fallback behavior.
+- For a documented root override, define `roots[]` with `name`, `env`, and `fallback`, then reference the derived root in affected paths. Use `use` when the override needs transformation and `fallbackEnv` for a secondary override variable. If upstream honors overrides only under a feature flag, add `overrideWhen`; the gate checks variable presence, so even an empty flag value enables the override chain. Keep `env[]` descriptions aligned and preserve both override and fallback behavior.
 - Add `platforms` only for evidenced restrictions, using schema values such as `darwin`, `linux`, and `win32`. Do not infer OS parity or invent platform gating fields on executables; check the resolver's executable behavior.
 - Record documented installation methods without running installers. The schema requires an HTTPS evidence `url` for each installation. For an underspecified method, use `method: "unknown"` with an upstream URL and factual `notes`, rather than guessing a package name, command, or marketplace ID.
 
@@ -91,11 +76,9 @@ Populate all ten support leaves: `config`, `skills`, `commands`, `agents`, and `
 
 Support paths use `id`, `kind`, and `template`, with optional `platforms` and `description`; they do not have a detection `category`. Anchor local/project support at `${CWD}` and apply documented root overrides to global support paths. Attach supporting URLs and a non-unknown confidence to established support claims.
 
-For supported ACP, use a nonempty `launches` list of `{command, args, platforms?}`
-or an `adapter` key pointing directly to another supported launch record. Multiple
-launches require explicit, non-overlapping platforms. Unknown/unsupported records
-have neither launches nor an adapter. Do not turn a version-pinned example into
-an inferred minimum version or use a local-path placeholder as executable argv.
+Consumers turn support and MCP templates into paths with `resolveHarnessTemplate` (Go `ResolveHarnessTemplate`, Rust/Python `resolve_harness_template`), which uses only the built-in variables, the caller's environment, and the `roots` declared on the same entry. A support or MCP location with a default and an override therefore needs a root with `env` and `fallback` even when no detection path uses it; referencing the raw override variable directly resolves to null whenever it is unset. Check the global skills and MCP paths you add, with and without each override, for example `node --input-type=module -e 'import { resolveHarnessTemplate } from "./packages/typescript/src/index.js"; console.log(resolveHarnessTemplate("<key>", "${<ROOT>}/skills", { env: { HOME: "/tmp/h" } }))'`.
+
+For supported ACP, use a nonempty `launches` list of `{command, args, platforms?}` or an `adapter` key pointing directly to another supported launch record. Multiple launches require explicit, non-overlapping platforms. Unknown/unsupported records have neither launches nor an adapter. Do not turn a version-pinned example into an inferred minimum version or use a local-path placeholder as executable argv.
 
 If the current schema cannot model verified behavior, explain the limitation and make the smallest shared extension needed for the requested harness. Update the schema, all affected implementations/types, and parity fixtures together; avoid a harness-specific branch in one language. Keep version 1 unless tooling actually requires a document-version change.
 

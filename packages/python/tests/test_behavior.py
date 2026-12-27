@@ -207,6 +207,25 @@ def test_check_harness_resolves_derived_roots():
     assert sessions.path == os.path.normpath("/tmp/hermes-home/sessions")
 
 
+def test_check_harness_resolves_windows_root_overrides(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "platform", "win32")
+    primary = tmp_path / "primary"
+    fallback = tmp_path / "fallback"
+    env = {
+        "HOME": str(tmp_path),
+        "PATH": "",
+        "aiwg_artifacts_path": str(primary),
+        "aiwg_project_artifacts_path": str(fallback),
+    }
+    options = CheckOptions(cwd=str(tmp_path), env=env)
+    config = _find_path(check_harness("aiwg", options), "relocated-project-config")
+    assert config is not None and config.path == str(primary / "aiwg.config")
+
+    env["AIWG_ARTIFACTS_PATH"] = ""
+    config = _find_path(check_harness("aiwg", options), "relocated-project-config")
+    assert config is not None and config.path == str(fallback / "aiwg.config")
+
+
 def test_check_harness_expands_tilde_root_overrides():
     env = _env_home("/Users/test")
     env["PRIME_AGENT_CODING_AGENT_DIR"] = "~/prime-agent"
@@ -313,6 +332,19 @@ def test_check_harness_platform_gated():
     assert app_macos.path == os.path.normpath("/Applications/Cursor.app")
 
 
+def test_check_harness_detects_tuios_config_on_versioned_openbsd(tmp_path, monkeypatch):
+    config = tmp_path / ".config" / "tuios" / "config.toml"
+    config.parent.mkdir(parents=True)
+    config.touch()
+    monkeypatch.setattr(sys, "platform", "openbsd7")
+
+    result = check_harness("tuios", CheckOptions(env=_env_home(str(tmp_path))))
+
+    assert result.installed
+    assert result.executable_path is None
+    assert [path.id for path in result.matched_paths] == ["user-config-xdg"]
+
+
 # ---------------------------------------------------------------------------
 # Path match installs
 # ---------------------------------------------------------------------------
@@ -333,6 +365,55 @@ def test_check_harness_path_match_installs(tmp):
     settings = _find_path(result, "settings")
     assert settings is not None
     assert settings.exists
+
+
+# ---------------------------------------------------------------------------
+# Shared paths are not installation evidence
+# ---------------------------------------------------------------------------
+
+
+def test_check_harness_shared_crush_paths_are_not_evidence(tmp):
+    home = tmp / "home"
+    cwd = tmp / "project"
+    (home / ".claude" / "skills").mkdir(parents=True)
+    (cwd / ".cursor" / "skills").mkdir(parents=True)
+
+    options = CheckOptions(env=_env_home(str(home)), cwd=str(cwd))
+    result = check_harness("crush", options)
+
+    assert not result.installed
+    assert result.executable_path is None
+    assert result.matched_paths == []
+    assert result.reasons == []
+
+    for path_id in ("global-claude-skills", "project-cursor-skills"):
+        entry = _find_path(result, path_id)
+        assert entry is not None
+        assert entry.exists
+        assert entry.shared
+
+    installed = detect_installed_harnesses(options)
+    assert all(entry.key != "crush" for entry in installed)
+
+
+def test_check_harness_shared_agents_skills_are_not_evidence(tmp):
+    home = tmp / "home"
+    cwd = tmp / "project"
+    (home / ".agents" / "skills").mkdir(parents=True)
+    cwd.mkdir(parents=True)
+
+    result = check_harness(
+        "codex", CheckOptions(env=_env_home(str(home)), cwd=str(cwd))
+    )
+
+    assert not result.installed
+    assert result.matched_paths == []
+    assert result.reasons == []
+
+    entry = _find_path(result, "global-agents-skills")
+    assert entry is not None
+    assert entry.exists
+    assert entry.shared
 
 
 # ---------------------------------------------------------------------------

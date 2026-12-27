@@ -55,27 +55,21 @@ A machine-checked JSON Schema (draft 2020-12) is published at `packages/data/har
 | `version` | string | yes | Upstream product version the entry's data was last verified against (for example `0.169.0`), or `unknown` when upstream publishes none. Descriptive only; refresh it whenever the entry is re-verified. |
 | `aliases` | string[] | yes | Alternative lookup names (e.g. `"claude"` for `claude-code`). May be empty. |
 | `executables` | string[] | yes | Executable names to search for on `PATH`. May be empty (path-only detection). |
-| `paths` | object[] | yes | Path templates to check. May be empty (executable-only detection). |
+| `paths` | object[] | yes | Path templates to check. May be empty (executable-only detection). Entries can be marked `shared` when they are read/discovery locations rather than owned installation evidence. |
 | `roots` | object[] | no | Derived template variables resolved before paths. |
 | `env` | object[] | yes | Documented environment variables. May be empty. |
 | `sources` | string[] | yes | Evidence URLs for the path/executable rules. |
 | `acp` | object | no | Local stdio ACP launch or adapter metadata; optional in stored definitions; current entries populate it explicitly. |
 | `support` | object | yes | Required additive support metadata contract. Every category and both scopes must be explicit. |
 | `mcp` | object | yes | MCP client metadata: MCP support, project-root `.mcp.json` support, MCP config locations per scope, and the native server shape. Never detection evidence. |
+| `models` | object | yes | First-party models hosted by the company behind the harness. Never detection evidence. |
 | `installations` | object[] | yes | Descriptive install metadata only; not detection evidence. |
 
 ### ACP metadata (`acp`)
 
-ACP (Agent Client Protocol) metadata is a top-level harness field, separate from
-`support`, whose categories describe file locations at global/local scopes.
-ACP is descriptive and never counts as installation evidence. Registry version
-remains `1`.
+ACP (Agent Client Protocol) metadata is a top-level harness field, separate from `support`, whose categories describe file locations at global/local scopes. ACP is descriptive and never counts as installation evidence. Registry version remains `1`.
 
-The canonical registry and bundled copies contain researched ACP records,
-including explicit unknowns and separate adapter entries. `acp` remains optional
-in stored definitions. Raw/list/detection JSON surfaces preserve omission; Python's immutable typed definitions expose
-`acp=None`. Dedicated ACP getters normalize absent metadata to
-`{"status":"unknown","sources":[],"confidence":"unknown"}`.
+The canonical registry and bundled copies contain researched ACP records, including explicit unknowns and separate adapter entries. `acp` remains optional in stored definitions. Raw/list/detection JSON surfaces preserve omission; Python's immutable typed definitions expose `acp=None`. Dedicated ACP getters normalize absent metadata to `{"status":"unknown","sources":[],"confidence":"unknown"}`.
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
@@ -87,31 +81,11 @@ in stored definitions. Raw/list/detection JSON surfaces preserve omission; Pytho
 | `confidence` | string | yes | Same values as support confidence; cannot be `unknown` for a known status. |
 | `notes` | string | no | Nonempty factual qualifier. |
 
-A `supported` entry has exactly one of `launches` or `adapter`. An `unsupported`
-or `unknown` entry has neither. An adapter target must use its exact registry
-key; aliases, self references, missing targets, adapter chains, and cycles are
-invalid. The referenced entry owns the launch and describes its installation
-requirements through its existing `installations`, `env`, and installation notes.
-Those requirements may include bundled components; a separate host CLI is not
-inherently required.
+A `supported` entry has exactly one of `launches` or `adapter`. An `unsupported` or `unknown` entry has neither. An adapter target must use its exact registry key; aliases, self references, missing targets, adapter chains, and cycles are invalid. The referenced entry owns the launch and describes its installation requirements through its existing `installations`, `env`, and installation notes. Those requirements may include bundled components; a separate host CLI is not inherently required.
 
-`launches[].command` is the executable name or path. Each `launches[].args` value is one
-argv argument, with no shell parsing or template expansion. An empty argv array
-and empty individual arguments are valid. Optional `launches[].platforms` is a
-nonempty, unique array of the registry's approved platform values; omission
-applies no platform restriction and is allowed only for a sole recipe. When there
-are multiple recipes, each must specify platforms, with no overlap between
-recipes. Consumers select the matching platform; the list is not an ordered
-fallback chain. Launches describe local stdio only. These APIs
-do not execute commands, install adapters, authenticate, or probe ACP at runtime.
+`launches[].command` is the executable name or path. Each `launches[].args` value is one argv argument, with no shell parsing or template expansion. An empty argv array and empty individual arguments are valid. Optional `launches[].platforms` is a nonempty, unique array of the registry's approved platform values; omission applies no platform restriction and is allowed only for a sole recipe. When there are multiple recipes, each must specify platforms, with no overlap between recipes. Consumers select the matching platform; the list is not an ordered fallback chain. Launches describe local stdio only. These APIs do not execute commands, install adapters, authenticate, or probe ACP at runtime.
 
-`installedLaunches` lets an entry describe both routes: `launches` keeps the
-package-runner recipe, while `installedLaunches` starts the binary a user already
-has. Populate it only where upstream documentation or the package manifest
-confirms that binary serves ACP. Entries without that evidence are not returned
-by `detectInstalledAcpLaunches` unless their `launches` already avoid package
-runners. An empty `installedLaunches` list opts a launch record out of
-installed-launch detection entirely.
+`installedLaunches` lets an entry describe both routes: `launches` keeps the package-runner recipe, while `installedLaunches` starts the binary a user already has. Populate it only where upstream documentation or the package manifest confirms that binary serves ACP. Entries without that evidence are not returned by `detectInstalledAcpLaunches` unless their `launches` already avoid package runners. An empty `installedLaunches` list opts a launch record out of installed-launch detection entirely.
 
 ```json
 {
@@ -134,23 +108,13 @@ Synthetic direct-launch example:
 }
 ```
 
-An adapter-backed entry would replace `launches` with `"adapter": "example-bridge"`
-and cite evidence for that relationship. Consumers read the host's ACP record,
-then look up `acp.adapter` once to read the owning entry's launch list.
+An adapter-backed entry would replace `launches` with `"adapter": "example-bridge"` and cite evidence for that relationship. Consumers read the host's ACP record, then look up `acp.adapter` once to read the owning entry's launch list.
 
-A documented ACP launch record may omit detection signals when no portable,
-unambiguous signal exists, but must include setup `notes`. For example,
-`aider-acp` runs `node dist/index.js` from its built checkout; the caller must
-choose that working directory or supply the absolute script path. This entry
-is discoverable as metadata and never counts as installed from ACP alone: it
-sets `installedLaunches: []` so the `node` fallback is not reported.
-See [the lookup workflow](harness-guide.md#finding-and-updating-acp-records) for
-real examples and adapter discovery.
+A documented ACP launch record may omit detection signals when no portable, unambiguous signal exists, but must include setup `notes`. For example, `aider-acp` runs `node dist/index.js` from its built checkout; the caller must choose that working directory or supply the absolute script path. This entry is discoverable as metadata and never counts as installed from ACP alone: it sets `installedLaunches: []` so the `node` fallback is not reported. See [the lookup workflow](harness-guide.md#finding-and-updating-acp-records) for real examples and adapter discovery.
 
 ### MCP metadata (`mcp`)
 
-`mcp` is required on every harness. It describes the harness as an MCP client
-and never affects installed status.
+`mcp` is required on every harness. It describes the harness as an MCP client and never affects installed status.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -167,12 +131,11 @@ Scope objects (`global`, `local`) mirror support leaves plus two fields:
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `status`, `paths`, `sources`, `confidence`, `notes` | | | Same meaning and rules as support leaves. `paths` lists the config files (or directories of config files) holding MCP servers. Global templates must not start with `${CWD}`; local templates must. |
+| `status`, `paths`, `sources`, `confidence`, `notes` |  |  | Same meaning and rules as support leaves. `paths` lists the config files (or directories of config files) holding MCP servers. Global templates must not start with `${CWD}`; local templates must. |
 | `format` | enum | when supported with paths | `json`, `jsonc`, `toml`, or `yaml`. Forbidden otherwise. |
 | `keyPath` | string[] | when supported with paths | Key segments the servers live under, outermost first: `["mcpServers"]`, `["mcp_servers"]`, `["mcp", "servers"]`. A literal key containing a dot is one segment (`["amp.mcpServers"]`). |
 
-All paths in one scope share `format` and `keyPath`; a harness whose MCP servers
-are managed only through a UI or database is `supported` with empty `paths`.
+All paths in one scope share `format` and `keyPath`; a harness whose MCP servers are managed only through a UI or database is `supported` with empty `paths`.
 
 `serverFormat` maps `.mcp.json` fields to native field names:
 
@@ -181,13 +144,11 @@ are managed only through a UI or database is `supported` with empty `paths`.
 | `container` | `map` (object keyed by server name) or `array` (list of entries; requires `nameField`). |
 | `nameField` | Field that stores the server name inside each entry; optional for maps. |
 | `typeField` | Field that names the transport. Required when any transport sets `type`. |
-| `stdio` | `{type?, command, args?, env?}`. Omitting `args` means the command field holds an argv array `[command, ...args]` (OpenCode style). |
+| `stdio` | `{type?, command, commandFormat?, args?, env?}`. With `commandFormat: "shlex"`, the command field holds a quoted string containing the executable and all arguments; any mapped `args` field is an empty list. Without either field, the command holds an argv array `[command, ...args]`. |
 | `http`, `sse` | `{type?, url, headers?}`. Omit a transport the harness cannot use. |
 | `defaults` | Static scalar fields written into every entry before mapped fields (for example `{"enabled": true}`). |
 
-Omitting `env` or `headers` means servers that set them are skipped rather than
-translated without them. Example (Gemini CLI, which selects transports by field
-name instead of a type field):
+Omitting `env` or `headers` means servers that set them are skipped rather than translated without them. Example (Gemini CLI, which selects transports by field name instead of a type field):
 
 ```json
 "serverFormat": {
@@ -197,6 +158,31 @@ name instead of a type field):
   "sse": { "url": "url", "headers": "headers" }
 }
 ```
+
+### First-party models (`models`)
+
+First-party models are the models the company behind the harness hosts and serves to its users, including third-party models it proxies through its own account or subscription. Providers the user brings their own key for are not first-party.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `status` | `supported` \| `unsupported` \| `unknown` | yes | Whether the company hosts models for the harness. `unknown` is not `unsupported`. |
+| `firstParty` | string[] | when `supported` | Model ids as the harness or its models.dev provider names them. Omitted otherwise. |
+| `modelsDev` | string[] | no | [models.dev](https://models.dev) provider ids. When set, `mise run models:sync` regenerates `firstParty` from them; do not hand-edit that list. Omit it for harnesses whose provider is not on models.dev. |
+| `sources` | string[] | yes | Evidence URLs; at least one unless `status` is `unknown`. |
+| `confidence` | enum | yes | Same enum as `support`; not `unknown` unless `status` is `unknown`. |
+| `notes` | string | no | Caveats, such as plan-gated models. |
+
+```json
+"models": {
+  "status": "supported",
+  "modelsDev": ["opencode", "opencode-go"],
+  "firstParty": ["big-pickle", "..."],
+  "sources": ["https://opencode.ai/v2/docs/console/models/", "https://models.dev"],
+  "confidence": "official"
+}
+```
+
+Devin for Terminal and Windsurf (now Devin Desktop) are not on models.dev; `mise run models:sync` generates their `firstParty` from the catalog embedded in [Devin's models docs page](https://docs.devin.ai/desktop/models). Every other entry without `modelsDev` keeps a hand-maintained `firstParty`.
 
 ### Support metadata fields (`support`)
 
@@ -215,7 +201,7 @@ Every harness must include `support`, and it must include all categories and bot
 | `skills` | object | yes | Support status for skills/prompts directories or files. |
 | `commands` | object | yes | Support status for slash commands, command packs, or equivalent command files. |
 | `agents` | object | yes | Support status for agent definitions or agent manifests. |
-| `agentsSkills` | object | yes | Whether the harness discovers Agent Skills from the shared `.agents/skills` directory by default (`${HOME}/.agents/skills` globally, `${CWD}/.agents/skills` locally). Opt-in discovery is `unsupported` with a note; vendor directories such as `.claude/skills` belong under `skills`. |
+| `agentsSkills` | object | yes | Whether the harness discovers Agent Skills from the shared `.agents/skills` directory by default (`${HOME}/.agents/skills` globally, `${CWD}/.agents/skills` locally). Global paths may use a derived home root for an override. Opt-in discovery is `unsupported` with a note; vendor directories such as `.claude/skills` belong under `skills`. |
 
 Each category object must contain both scopes:
 
@@ -274,7 +260,10 @@ Raw registry accessors, harness-list APIs, and detection results that embed a fu
 | `category` | string | yes | One of: `install`, `config`, `state`, `cache`, `project`. |
 | `kind` | string | yes | `"file"` or `"dir"`. Determines whether `fs.stat` checks file or directory. |
 | `template` | string | yes | Path template with `${...}` placeholders. |
+| `shared` | boolean | no | `true` means the harness reads or discovers this location but does not own it. Existing shared paths are resolved and returned in `paths`, but they are excluded from `matchedPaths`/`reasons` and do not count as installation evidence. Omit or use `false` for owned evidence. |
 | `platforms` | string[] | no | Restrict to platforms (e.g. `["darwin"]`). Omit for all platforms. |
+
+Use `shared` for intentional detection entries such as the vendor-neutral `.agents` tree, another product's skills directory, or bare shared files like `AGENTS.md`. Prefer `support` or `mcp` metadata instead of `paths[]` when the location is useful only as feature metadata. Validation permits the same detection template in multiple harnesses only when at most one harness leaves it unshared.
 
 ### Root definition fields (`roots[]`)
 
@@ -286,15 +275,17 @@ Roots declare derived template variables that are resolved before paths. They al
 | `env` | string | no | Environment variable to check for an override (e.g. `CODEX_HOME`). |
 | `use` | string | no | Template to resolve when the env var is set (can reference the env var itself). |
 | `fallbackEnv` | string | no | Secondary environment variable to use when `env` is unset or empty. |
-| `fallback` | string | yes | Template to resolve when neither override is set. |
+| `overrideWhen` | string | no | Optional feature-flag environment variable that gates the `env`/`fallbackEnv` override chain. Presence counts even when the value is empty. |
+| `fallback` | string | yes | Template to resolve when neither override is set, or when `overrideWhen` is absent. |
 
 **Resolution order for each root:**
 
-1. If `env` is set and the env var has a non-empty value:
+1. If `overrideWhen` is set and that variable is absent, ignore `env` and `fallbackEnv` for this root. A variable with an empty value is still present.
+2. When overrides are enabled and `env` is set with a non-empty value:
    - If `use` is provided, resolve `use` against the current env + resolved roots + the env var itself.
    - Otherwise, use the env var value directly.
-2. If `env` is unset or empty and `fallbackEnv` is set and non-empty, use that secondary env-var value.
-3. Otherwise, resolve `fallback` against the current env + previously resolved roots.
+3. When overrides are enabled, `env` is unset or empty, and `fallbackEnv` is set and non-empty, use that secondary env-var value.
+4. Otherwise, resolve `fallback` against the current env + previously resolved roots.
 
 Roots are resolved in declaration order, so later roots can reference earlier ones in their `fallback` and `use` templates.
 
@@ -309,7 +300,7 @@ Roots are resolved in declaration order, so later roots can reference earlier on
 
 ## Path template syntax
 
-Templates use `${VAR_NAME}` placeholders. At resolution time:
+Templates use `${VAR_NAME}` placeholders. Detection resolves `paths[]` templates itself. Support and MCP path templates are returned unresolved; pass one to `resolveHarnessTemplate` (Go `ResolveHarnessTemplate`, Rust/Python `resolve_harness_template`) to resolve it with the same variables and harness roots. At resolution time:
 
 - If a placeholder's value is undefined, null, or empty string, the **entire template resolves to null** in public APIs, and the path is marked as non-existent.
 - Resolved paths are normalized (`path.normalize` in TS, `filepath.Clean` in Go).
@@ -320,7 +311,7 @@ These are computed by `withDefaults()` in all packages and are always available:
 
 | Variable | Default (when env var not set) | Source |
 | --- | --- | --- |
-| `${HOME}` | `os.homedir()` / `os.UserHomeDir()` | `withDefaults()` |
+| `${HOME}` | On Windows, `USERPROFILE` (case-insensitive) if set; otherwise the process user's home directory | `withDefaults()` |
 | `${USERPROFILE}` | Falls back to `${HOME}` | `withDefaults()` |
 | `${XDG_CONFIG_HOME}` | `${HOME}/.config` | `withDefaults()` |
 | `${XDG_DATA_HOME}` | `${HOME}/.local/share` | `withDefaults()` |
@@ -329,6 +320,10 @@ These are computed by `withDefaults()` in all packages and are always available:
 | `${TMPDIR}` | `os.tmpdir()` / `os.TempDir()` | `withDefaults()` |
 | `${CWD}` | `process.cwd()` / `os.Getwd()` (or `options.cwd`) | `withDefaults()` |
 | `${PATH}` | `process.env.PATH` / caller-supplied | Used for executable lookup |
+
+**Stakpak and OpenFang on Windows:** Detection uses `USERPROFILE` for the default config paths. If it is unset or empty, the registry falls back to normalized `HOME`, which may not be the Windows profile these harnesses use. Changing `USERPROFILE` also does not move the Windows Known Folder used by Stakpak Autopilot and OpenFang.
+
+**Agent Swarm:** Use an absolute `AGENT_SWARM_DIR` for a relocated one-shot install. Relative paths depend on the installer's working directory, and the installer does not expand a literal leading tilde. Detection uses normalized `HOME` for the default directory, even if the installer had no usable `HOME`.
 
 ### Harness-specific derived roots
 
@@ -395,7 +390,7 @@ When `options.env` is omitted, the real process environment is used.
 
 1. **Caller-supplied `options.env`** — if provided, this is the base environment.
 2. **`withDefaults()` defaults** — fills in `HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, `TMPDIR`, `CWD`, `USERPROFILE` if not already set.
-3. **Harness `roots[]`** — resolved against the base env from step 2. Each root checks its `env` var first, then falls back.
+3. **Harness `roots[]`** — resolved against the base env from step 2. When `overrideWhen` is present, that feature-flag variable must exist before the root's `env`/`fallbackEnv` override chain applies; otherwise the chain applies normally. Each root checks its overrides before falling back.
 4. **Path templates** — resolved against the fully resolved env (base + roots).
 
 ### Harness env vars by harness
@@ -406,54 +401,209 @@ The following table lists harness-specific env vars that affect path resolution 
 
 <!-- BEGIN: env-var-table -->
 
-| Harness key | Override env var | Derived root | Default fallback |
-|---|---|---|---|
-| `amazon-q-cli` | `Q_CLI_DATA_DIR` | `Q_CLI_DATA_ROOT` | (empty — path resolves to null) |
-| `amp` | — | `AMP_CONFIG_ROOT` | `${XDG_CONFIG_HOME}/amp` |
-| `amp` | `AMP_DATA_HOME` | `AMP_DATA_ROOT` | `${XDG_DATA_HOME}/amp` |
-| `autogenstudio` | `AUTOGENSTUDIO_APPDIR` | `AUTOGENSTUDIO_ROOT` | `${HOME}/.autogenstudio` |
-| `claude-code` | `CLAUDE_CONFIG_DIR` | `CLAUDE_ROOT` | `${HOME}/.claude` |
-| `claude-code` | — | `CLAUDE_JSON_STATE` | `${HOME}/.claude.json` |
-| `claudexor` | `CLAUDEXOR_CONFIG_DIR` | `CLAUDEXOR_ROOT` | `${HOME}/.claudexor/v3` |
-| `cline` | `CLINE_DIR` | `CLINE_ROOT` | `${HOME}/.cline` |
-| `cline` | `CLINE_DATA_DIR` | `CLINE_DATA_ROOT` | `${CLINE_ROOT}/data` |
-| `codebuff` | — | `CODEBUFF_CONFIG_ROOT` | `${HOME}/.config/manicode` |
-| `codex` | `CODEX_HOME` | `CODEX_ROOT` | `${HOME}/.codex` |
-| `crush` | `CRUSH_GLOBAL_CONFIG` | `CRUSH_CONFIG_ROOT` | `${XDG_CONFIG_HOME}/crush` |
-| `crush` | — | `CRUSH_CONFIG_FILE` | `${CRUSH_CONFIG_ROOT}/crush.json` |
-| `crush` | `CRUSH_GLOBAL_DATA` | `CRUSH_DATA_ROOT` | `${XDG_DATA_HOME}/crush` |
-| `crush` | — | `CRUSH_DATA_FILE` | `${CRUSH_DATA_ROOT}/crush.json` |
-| `crush` | `CRUSH_SKILLS_DIR` | `CRUSH_SKILLS_ROOT` | `${CRUSH_CONFIG_ROOT}/skills` |
-| `deepagents-code` | `DEEPAGENTS_HOME` | `DEEPAGENTS_ROOT` | `${HOME}/.deepagents` |
-| `droid` | — | `FACTORY_ROOT` | `${HOME}/.factory` |
-| `gemini-cli` | `GEMINI_CLI_HOME` | `GEMINI_ROOT` | `${GEMINI_CLI_HOME}/.gemini` (use) or `${HOME}/.gemini` |
-| `gemini-cli` | `GEMINI_CLI_TRUSTED_FOLDERS_PATH` | `GEMINI_TRUSTED_FOLDERS_FILE` | `${GEMINI_ROOT}/trustedFolders.json` |
-| `github-copilot-cli` | `COPILOT_HOME` | `COPILOT_ROOT` | `${HOME}/.copilot` |
-| `github-copilot-cli` | `COPILOT_CACHE_HOME` | `COPILOT_CACHE_ROOT` | (empty — path resolves to null) |
-| `goose` | `GOOSE_PATH_ROOT` | `GOOSE_CONFIG_ROOT` | `${GOOSE_PATH_ROOT}/config` (use) or `${XDG_CONFIG_HOME}/goose` |
-| `goose` | `GOOSE_PATH_ROOT` | `GOOSE_DATA_ROOT` | `${GOOSE_PATH_ROOT}/data` (use) or `${XDG_DATA_HOME}/goose` |
-| `goose` | `GOOSE_PATH_ROOT` | `GOOSE_STATE_ROOT` | `${GOOSE_PATH_ROOT}/state` (use) or `${XDG_STATE_HOME}/goose` |
-| `goose` | `GOOSE_PATH_ROOT` | `GOOSE_HISTORY_FILE` | `${GOOSE_PATH_ROOT}/state/history.txt` (use) or `${XDG_STATE_HOME}/goose/history.txt` |
-| `grok-build-cli` | `GROK_HOME` | `GROK_ROOT` | `${HOME}/.grok` |
-| `hermes-agent` | `HERMES_HOME` | `HERMES_ROOT` | `${HOME}/.hermes` |
-| `mini-swe-agent` | `MSWEA_GLOBAL_CONFIG_DIR` | `MINI_SWE_LINUX_ROOT` | `${XDG_CONFIG_HOME}/mini-swe-agent` |
-| `mini-swe-agent` | `MSWEA_GLOBAL_CONFIG_DIR` | `MINI_SWE_MACOS_ROOT` | `${HOME}/Library/Application Support/mini-swe-agent` |
-| `mini-swe-agent` | `MSWEA_GLOBAL_CONFIG_DIR` | `MINI_SWE_WINDOWS_ROOT` | `${LOCALAPPDATA}/mini-swe-agent/mini-swe-agent` |
-| `mistral-vibe` | `VIBE_HOME` | `VIBE_HOME` | `${HOME}/.vibe` |
-| `oh-my-pi` | `PI_CODING_AGENT_DIR` | `OMP_ROOT` | `${HOME}/.omp/agent` |
-| `openclaw` | `OPENCLAW_HOME` | `OPENCLAW_ROOT` | `${HOME}/.openclaw` |
-| `openclaw` | `OPENCLAW_STATE_DIR` | `OPENCLAW_STATE_ROOT` | `${OPENCLAW_ROOT}` |
-| `opencode` | `OPENCODE_CONFIG_DIR` | `OPENCODE_CONFIG_ROOT` | `${XDG_CONFIG_HOME}/opencode` |
-| `opencode` | `OPENCODE_CONFIG` | `OPENCODE_CONFIG_FILE` | `${XDG_CONFIG_HOME}/opencode/opencode.json` |
-| `opencode` | — | `OPENCODE_DATA_ROOT` | `${XDG_DATA_HOME}/opencode` |
-| `opencode` | — | `OPENCODE_STATE_ROOT` | `${XDG_STATE_HOME}/opencode` |
-| `opencode` | — | `OPENCODE_CACHE_ROOT` | `${XDG_CACHE_HOME}/opencode` |
-| `ouroboros-razzant` | `OUROBOROS_APP_ROOT` | `OUROBOROS_HOME` | `${HOME}/Ouroboros` |
-| `ouroboros-razzant` | `OUROBOROS_DATA_DIR` | `OUROBOROS_DATA_ROOT` | `${OUROBOROS_HOME}/data` |
-| `ouroboros-razzant` | `OUROBOROS_SETTINGS_PATH` | `OUROBOROS_SETTINGS_FILE` | `${OUROBOROS_DATA_ROOT}/settings.json` |
-| `prime-agent` | `PRIME_AGENT_CODING_AGENT_DIR` | `PRIME_AGENT_ROOT` | `${HOME}/.prime/agent` |
-| `prime-agent` | `PRIME_AGENT_SESSION_DIR` | `PRIME_AGENT_SESSION_ROOT` | `${PRIME_AGENT_ROOT}/sessions` |
-| `trae-agent` | — | `TRAE_AGENT_ROOT` | `${HOME}/.trae-agent` |
+| Harness key | Override env var | Override gate | Derived root | Default fallback |
+|---|---|---|---|---|
+| `agent-swarm` | `AGENT_SWARM_DIR` | — | `AGENT_SWARM_INSTALL_ROOT` | `${HOME}/agent-swarm` |
+| `ailice` | `LOCALAPPDATA` | — | `AILICE_WINDOWS_LOCAL_APPDATA` | `${USERPROFILE}/AppData/Local` |
+| `aiwg` | `AIWG_PROJECT_AIWG_DIR` | — | `AIWG_LEGACY_ARTIFACT_ROOT` | (empty — path resolves to null) |
+| `aiwg` | `AIWG_ARTIFACTS_PATH` | — | `AIWG_EXPLICIT_ARTIFACT_ROOT` | `${AIWG_LEGACY_ARTIFACT_ROOT}` |
+| `aiwg` | `AIWG_CONFIG` | — | `AIWG_EXPLICIT_USER_CONFIG` | (empty — path resolves to null) |
+| `amazon-q-cli` | `Q_CLI_DATA_DIR` | — | `Q_CLI_DATA_ROOT` | (empty — path resolves to null) |
+| `amp` | — | — | `AMP_CONFIG_ROOT` | `${XDG_CONFIG_HOME}/amp` |
+| `amp` | `AMP_DATA_HOME` | — | `AMP_DATA_ROOT` | `${XDG_DATA_HOME}/amp` |
+| `astrbot` | `ASTRBOT_ROOT` | — | `ASTRBOT_RUNTIME_ROOT` | `${CWD}` |
+| `atlas` | `APPDATA` | — | `ATLAS_ROAMING_DATA` | `${USERPROFILE}/AppData/Roaming` |
+| `autogenstudio` | `AUTOGENSTUDIO_APPDIR` | — | `AUTOGENSTUDIO_ROOT` | `${HOME}/.autogenstudio` |
+| `bossconsole` | `USERPROFILE` | — | `BOSSCONSOLE_WINDOWS_PROFILE` | `${HOME}` |
+| `browser-use` | `BROWSER_USE_CONFIG_DIR` | — | `BROWSER_USE_PROFILE_ROOT` | `${XDG_CONFIG_HOME}/browseruse` |
+| `browser-use` | `BROWSER_USE_CONFIG_PATH` | — | `BROWSER_USE_LEGACY_CONFIG` | `${BROWSER_USE_PROFILE_ROOT}/config.json` |
+| `cc-haha` | `CLAUDE_CONFIG_DIR` | — | `CC_HAHA_ROOT` | `${HOME}/.claude` |
+| `cc-haha` | `CLAUDE_CONFIG_DIR` | — | `CC_HAHA_WINDOWS_ROOT` | `${USERPROFILE}/.claude` |
+| `cc-haha` | `LOCALAPPDATA` | — | `CC_HAHA_LOCAL_APPDATA` | `${USERPROFILE}/AppData/Local` |
+| `claude-code` | `CLAUDE_CONFIG_DIR` | — | `CLAUDE_ROOT` | `${HOME}/.claude` |
+| `claude-code` | — | — | `CLAUDE_JSON_STATE` | `${HOME}/.claude.json` |
+| `claudexor` | `CLAUDEXOR_CONFIG_DIR` | — | `CLAUDEXOR_ROOT` | `${HOME}/.claudexor/v3` |
+| `cline` | `CLINE_DIR` | — | `CLINE_ROOT` | `${HOME}/.cline` |
+| `cline` | `CLINE_DATA_DIR` | — | `CLINE_DATA_ROOT` | `${CLINE_ROOT}/data` |
+| `codebuff` | — | — | `CODEBUFF_CONFIG_ROOT` | `${HOME}/.config/manicode` |
+| `codex` | `CODEX_HOME` | — | `CODEX_ROOT` | `${HOME}/.codex` |
+| `continuum` | `USERPROFILE` | — | `CONTINUUM_WINDOWS_PROFILE` | `${HOME}` |
+| `continuum` | `APPDATA` | — | `CONTINUUM_APPDATA` | `${CONTINUUM_WINDOWS_PROFILE}/AppData/Roaming` |
+| `continuum` | `LOCALAPPDATA` | — | `CONTINUUM_LOCALAPPDATA` | `${CONTINUUM_WINDOWS_PROFILE}/AppData/Local` |
+| `continuum` | `CLAWDMETER_DATA_DIR` | — | `CONTINUUM_DAEMON_DATA` | (empty — path resolves to null) |
+| `cowagent` | `COW_DATA_DIR` | — | `COWAGENT_SOURCE_DATA` | `${CWD}` |
+| `crush` | `CRUSH_GLOBAL_CONFIG` | — | `CRUSH_CONFIG_ROOT` | `${XDG_CONFIG_HOME}/crush` |
+| `crush` | — | — | `CRUSH_CONFIG_FILE` | `${CRUSH_CONFIG_ROOT}/crush.json` |
+| `crush` | `CRUSH_GLOBAL_DATA` | — | `CRUSH_DATA_ROOT` | `${XDG_DATA_HOME}/crush` |
+| `crush` | — | — | `CRUSH_DATA_FILE` | `${CRUSH_DATA_ROOT}/crush.json` |
+| `crush` | `CRUSH_SKILLS_DIR` | — | `CRUSH_SKILLS_ROOT` | `${CRUSH_CONFIG_ROOT}/skills` |
+| `deepagents-code` | `DEEPAGENTS_HOME` | — | `DEEPAGENTS_ROOT` | `${HOME}/.deepagents` |
+| `deepseek-harness` | `DSH_HOME` | — | `DSH_ROOT` | `${HOME}/.dsh` |
+| `deerflow` | `DEER_FLOW_PROJECT_ROOT` | — | `DEERFLOW_PROJECT_ROOT` | `${CWD}` |
+| `deerflow` | `DEER_FLOW_HOME` | — | `DEERFLOW_RUNTIME_ROOT` | `${DEERFLOW_PROJECT_ROOT}/.deer-flow` |
+| `deerflow` | `DEER_FLOW_CONFIG_PATH` | — | `DEERFLOW_CONFIG_FILE` | `${DEERFLOW_PROJECT_ROOT}/config.yaml` |
+| `deerflow` | `DEER_FLOW_SKILLS_PATH` | — | `DEERFLOW_SKILLS_ROOT` | `${DEERFLOW_PROJECT_ROOT}/skills` |
+| `droid` | — | — | `FACTORY_ROOT` | `${HOME}/.factory` |
+| `eigent` | `EIGENT_RUN_JOURNAL_PATH` | — | `EIGENT_JOURNAL_FILE` | `${HOME}/.eigent/run-journal.sqlite3` |
+| `ekko-studio` | `HERMES_WEB_UI_HOME` | — | `EKKO_STUDIO_HOME` | `${HOME}/.hermes-web-ui` |
+| `ekko-studio` | `HERMES_WEB_UI_HOME` | — | `EKKO_STUDIO_WINDOWS_HOME` | `${USERPROFILE}/.hermes-web-ui` |
+| `emdash` | `EMDASH_USER_DATA_DIR` | — | `EMDASH_PROFILE_LINUX` | `${XDG_CONFIG_HOME}/emdash` |
+| `emdash` | `EMDASH_USER_DATA_DIR` | — | `EMDASH_PROFILE_DARWIN` | `${HOME}/Library/Application Support/emdash` |
+| `emdash` | `EMDASH_USER_DATA_DIR` | — | `EMDASH_PROFILE_WIN32` | `${APPDATA}/emdash` |
+| `empryo` | `LOCALAPPDATA` | — | `EMPRYO_WIN_LOCAL_APPDATA` | (empty — path resolves to null) |
+| `fast-agent` | `FAST_AGENT_HOME` | — | `FAST_AGENT_ROOT` | `${CWD}/.fast-agent` |
+| `fast-agent` | `FAST_AGENT_HOME` | — | `FAST_AGENT_GLOBAL_PLUGIN_ROOT` | `${HOME}/.fast-agent` |
+| `fivedive` | `STATE_DIR` | — | `FIVEDIVE_STATE_ROOT` | `/var/lib/5dive` |
+| `flowise` | `DATABASE_PATH` | — | `FLOWISE_SQLITE_DIR` | `${HOME}/.flowise` |
+| `flowise` | `DATABASE_PATH` | — | `FLOWISE_WINDOWS_SQLITE_DIR` | `${USERPROFILE}/.flowise` |
+| `gemini-cli` | `GEMINI_CLI_HOME` | — | `GEMINI_ROOT` | `${GEMINI_CLI_HOME}/.gemini` (use) or `${HOME}/.gemini` |
+| `gemini-cli` | `GEMINI_CLI_TRUSTED_FOLDERS_PATH` | — | `GEMINI_TRUSTED_FOLDERS_FILE` | `${GEMINI_ROOT}/trustedFolders.json` |
+| `gentle-shell` | `GENTLE_SHELL_HOME` | — | `GENTLE_SHELL_ROOT` | `${HOME}/.gentle-shell/agent` |
+| `gentle-shell` | `GENTLE_SHELL_HOME` | — | `GENTLE_SHELL_WIN_ROOT` | `${USERPROFILE}/.gentle-shell/agent` |
+| `github-copilot-cli` | `COPILOT_HOME` | — | `COPILOT_ROOT` | `${HOME}/.copilot` |
+| `github-copilot-cli` | `COPILOT_CACHE_HOME` | — | `COPILOT_CACHE_ROOT` | (empty — path resolves to null) |
+| `goose` | `GOOSE_PATH_ROOT` | — | `GOOSE_CONFIG_ROOT` | `${GOOSE_PATH_ROOT}/config` (use) or `${XDG_CONFIG_HOME}/goose` |
+| `goose` | `GOOSE_PATH_ROOT` | — | `GOOSE_DATA_ROOT` | `${GOOSE_PATH_ROOT}/data` (use) or `${XDG_DATA_HOME}/goose` |
+| `goose` | `GOOSE_PATH_ROOT` | — | `GOOSE_STATE_ROOT` | `${GOOSE_PATH_ROOT}/state` (use) or `${XDG_STATE_HOME}/goose` |
+| `goose` | `GOOSE_PATH_ROOT` | — | `GOOSE_HISTORY_FILE` | `${GOOSE_PATH_ROOT}/state/history.txt` (use) or `${XDG_STATE_HOME}/goose/history.txt` |
+| `graphcode` | `GRAPHCODE_SUPPORT_DIR` | — | `GRAPHCODE_ROOT` | `${HOME}/.graphcode` |
+| `grok-build-cli` | `GROK_HOME` | — | `GROK_ROOT` | `${HOME}/.grok` |
+| `happy-cli` | `HAPPY_HOME_DIR` | — | `HAPPY_ROOT` | `${HOME}/.happy` |
+| `herdr` | `APPDATA` | — | `HERDR_WINDOWS_CONFIG` | `${APPDATA}/herdr` (use) or `${USERPROFILE}/AppData/Roaming/herdr` |
+| `hermes-agent` | `HERMES_HOME` | — | `HERMES_ROOT` | `${HOME}/.hermes` |
+| `holaos` | `USERPROFILE` | — | `HOLAOS_WINDOWS_PROFILE` | `${HOME}` |
+| `holaos` | `APPDATA` | — | `HOLAOS_APPDATA` | `${HOLAOS_WINDOWS_PROFILE}/AppData/Roaming` |
+| `holaos` | `HOLABOSS_DESKTOP_USER_DATA_PATH` | — | `HOLAOS_USER_DATA` | (empty — path resolves to null) |
+| `jcode` | `JCODE_HOME` | — | `JCODE_ROOT` | `${HOME}/.jcode` |
+| `jcode` | `JCODE_HOME` | — | `JCODE_EXTERNAL_HOME` | `${JCODE_ROOT}/external` (use) or `${HOME}` |
+| `lime` | `XDG_CONFIG_HOME` | — | `LIME_LINUX_CONFIG_BASE` | `${HOME}/.config` |
+| `lime` | `XDG_DATA_HOME` | — | `LIME_LINUX_DATA_BASE` | `${HOME}/.local/share` |
+| `lime` | `USERPROFILE` | — | `LIME_WINDOWS_PROFILE` | `${HOME}` |
+| `lime` | `APPDATA` | — | `LIME_WINDOWS_CONFIG_BASE` | `${LIME_WINDOWS_PROFILE}/AppData/Roaming` |
+| `lime` | `LOCALAPPDATA` | — | `LIME_WINDOWS_DATA_BASE` | `${LIME_WINDOWS_PROFILE}/AppData/Local` |
+| `lime` | `LIME_CONFIG_PATH` | — | `LIME_LINUX_CONFIG` | `${LIME_LINUX_CONFIG_BASE}/lime/config.yaml` |
+| `lime` | `LIME_CONFIG_PATH` | — | `LIME_MAC_CONFIG` | `${HOME}/Library/Application Support/lime/config.yaml` |
+| `lime` | `LIME_CONFIG_PATH` | — | `LIME_WINDOWS_CONFIG` | `${LIME_WINDOWS_CONFIG_BASE}/lime/config.yaml` |
+| `lime` | `LIME_AGENT_RUNTIME_ROOT` | — | `LIME_LINUX_RUNTIME` | `${LIME_LINUX_DATA_BASE}/lime/app-server` |
+| `lime` | `LIME_AGENT_RUNTIME_ROOT` | — | `LIME_MAC_RUNTIME` | `${HOME}/Library/Application Support/lime/app-server` |
+| `lime` | `LIME_AGENT_RUNTIME_ROOT` | — | `LIME_WINDOWS_RUNTIME` | `${LIME_WINDOWS_DATA_BASE}/LimeCloud/lime/app-server` |
+| `lime` | `NPM_CONFIG_PREFIX` | — | `LIME_NPM_PREFIX` | (empty — path resolves to null) |
+| `lime` | `npm_config_prefix` | — | `LIME_NPM_LOWERCASE_PREFIX` | (empty — path resolves to null) |
+| `lime` | `NPM_CONFIG_PREFIX` | — | `LIME_WINDOWS_NPM_PREFIX` | (empty — path resolves to null) |
+| `metagpt` | `METAGPT_PROJECT_ROOT` | — | `METAGPT_ROOT` | `${CWD}` |
+| `mini-swe-agent` | `MSWEA_GLOBAL_CONFIG_DIR` | — | `MINI_SWE_LINUX_ROOT` | `${XDG_CONFIG_HOME}/mini-swe-agent` |
+| `mini-swe-agent` | `MSWEA_GLOBAL_CONFIG_DIR` | — | `MINI_SWE_MACOS_ROOT` | `${HOME}/Library/Application Support/mini-swe-agent` |
+| `mini-swe-agent` | `MSWEA_GLOBAL_CONFIG_DIR` | — | `MINI_SWE_WINDOWS_ROOT` | `${LOCALAPPDATA}/mini-swe-agent/mini-swe-agent` |
+| `mirix` | `MEMGPT_CONFIG_PATH` | — | `MIRIX_CONFIG_FILE` | `${HOME}/.mirix/config` |
+| `mirix` | `MEMGPT_CONFIG_PATH` | — | `MIRIX_WINDOWS_CONFIG_FILE` | `${USERPROFILE}/.mirix/config` |
+| `mistral-vibe` | `VIBE_HOME` | — | `VIBE_HOME` | `${HOME}/.vibe` |
+| `n8n` | `N8N_USER_FOLDER` | — | `N8N_STATE_PARENT` | `${HOME}` |
+| `n8n` | `N8N_USER_FOLDER` | — | `N8N_WINDOWS_STATE_PARENT` | `${USERPROFILE}` |
+| `nac` | `NAC_HOME` | — | `NAC_CONFIG_ROOT` | `${XDG_CONFIG_HOME}/nac` |
+| `no-human` | `CLAUDE_CONFIG_DIR` | — | `CLAUDE_ROOT` | `${HOME}/.claude` |
+| `oh-my-pi` | `PI_CODING_AGENT_DIR` | — | `OMP_ROOT` | `${HOME}/.omp/agent` |
+| `oi` | `XDG_CONFIG_HOME` | — | `OI_CONFIG_ROOT` | `${XDG_CONFIG_HOME}/oi` (use) or `${HOME}/.config/oi` |
+| `oi` | `XDG_DATA_HOME` | — | `OI_DATA_ROOT` | `${XDG_DATA_HOME}/oi` (use) or `${HOME}/.local/share/oi` |
+| `oi` | `XDG_CACHE_HOME` | — | `OI_CACHE_ROOT` | `${XDG_CACHE_HOME}/oi` (use) or `${HOME}/.cache/oi` |
+| `oi` | `OI_DB` | — | `OI_DB_FILE` | `${OI_DATA_ROOT}/oi.db` |
+| `oi` | `OI_INSTALL_DIR` | — | `OI_INSTALL_ROOT` | `${HOME}/.local/bin` |
+| `oi` | `LOCALAPPDATA` | — | `OI_WINDOWS_LOCALAPPDATA` | `${USERPROFILE}/AppData/Local` |
+| `oi` | `OI_INSTALL_DIR` | — | `OI_WINDOWS_INSTALL_ROOT` | `${OI_WINDOWS_LOCALAPPDATA}/Programs/oi` |
+| `omnigent` | `OMNIGENT_CONFIG_HOME` | — | `OMNIGENT_CONFIG_ROOT` | `${HOME}/.omnigent` |
+| `omnigent` | `OMNIGENT_DATA_DIR` | — | `OMNIGENT_DATA_ROOT` | `${HOME}/.omnigent` |
+| `open-design` | `OD_DATA_DIR` | — | `OPEN_DESIGN_SOURCE_DATA` | `${CWD}/.od` |
+| `open-design` | `APPDATA` | — | `OPEN_DESIGN_APPDATA` | `${USERPROFILE}/AppData/Roaming` |
+| `openagentrelay` | `PIPX_HOME` | — | `OPENAGENTRELAY_PIPX_LINUX_HOME` | `${XDG_DATA_HOME}/pipx` |
+| `openagentrelay` | `PIPX_HOME` | — | `OPENAGENTRELAY_PIPX_MACOS_HOME` | `${HOME}/Library/Application Support/pipx` |
+| `openagentrelay` | `LOCALAPPDATA` | — | `OPENAGENTRELAY_PIPX_WINDOWS_LOCALAPPDATA` | `${USERPROFILE}/AppData/Local` |
+| `openagentrelay` | `PIPX_HOME` | — | `OPENAGENTRELAY_PIPX_WINDOWS_HOME` | `${OPENAGENTRELAY_PIPX_WINDOWS_LOCALAPPDATA}/pipx/pipx` |
+| `openagentrelay` | `XDG_DATA_HOME` | — | `OPENAGENTRELAY_PIPX_MACOS_XDG_DATA_HOME` | (empty — path resolves to null) |
+| `openagents-coder` | `OPENAGENTS_HOME` | — | `OPENAGENTS_INSTALL_HOME` | `${HOME}/.openagents` |
+| `openagents-coder` | `USERPROFILE` | — | `OPENAGENTS_WINDOWS_USER_HOME` | `${HOME}` |
+| `openagents-coder` | `OPENAGENTS_HOME` | — | `OPENAGENTS_WINDOWS_INSTALL_HOME` | `${OPENAGENTS_WINDOWS_USER_HOME}/.openagents` |
+| `openagents-coder` | `CODER_BIN_DIR` | — | `OPENAGENTS_CODER_BIN` | `${OPENAGENTS_INSTALL_HOME}/bin` |
+| `openagents-coder` | `CODER_BIN_DIR` | — | `OPENAGENTS_CODER_WINDOWS_BIN` | `${OPENAGENTS_WINDOWS_INSTALL_HOME}/bin` |
+| `openagents-coder` | `CODER_HOME` | — | `OPENAGENTS_CODER_STATE_HOME` | `${HOME}` |
+| `openamer` | `OPENAMER_HOME` | — | `OPENAMER_ROOT` | `${HOME}/.openamer` |
+| `openamer` | `LOCALAPPDATA` | — | `OPENAMER_WINDOWS_LOCAL_DATA` | `${USERPROFILE}/AppData/Local` |
+| `openamer` | `OPENAMER_HOME` | — | `OPENAMER_WINDOWS_ROOT` | `${OPENAMER_WINDOWS_LOCAL_DATA}/openamer` |
+| `openclaw` | `OPENCLAW_HOME` | — | `OPENCLAW_ROOT` | `${HOME}/.openclaw` |
+| `openclaw` | `OPENCLAW_STATE_DIR` | — | `OPENCLAW_STATE_ROOT` | `${OPENCLAW_ROOT}` |
+| `opencode` | `OPENCODE_CONFIG_DIR` | — | `OPENCODE_CONFIG_ROOT` | `${XDG_CONFIG_HOME}/opencode` |
+| `opencode` | `OPENCODE_CONFIG` | — | `OPENCODE_CONFIG_FILE` | `${XDG_CONFIG_HOME}/opencode/opencode.json` |
+| `opencode` | — | — | `OPENCODE_DATA_ROOT` | `${XDG_DATA_HOME}/opencode` |
+| `opencode` | — | — | `OPENCODE_STATE_ROOT` | `${XDG_STATE_HOME}/opencode` |
+| `opencode` | — | — | `OPENCODE_CACHE_ROOT` | `${XDG_CACHE_HOME}/opencode` |
+| `opencompany` | `OPENCOMPANY_DATA_DIR` | — | `OPENCOMPANY_DATA_ROOT` | `${HOME}/.opencompany` |
+| `openfang` | `OPENFANG_HOME` | — | `OPENFANG_ROOT` | `${HOME}/.openfang` |
+| `openfang` | `OPENFANG_HOME` | — | `OPENFANG_WINDOWS_ROOT` | `${USERPROFILE}/.openfang` |
+| `openfang` | `OPENFANG_INSTALL_DIR` | — | `OPENFANG_INSTALL_ROOT` | `${HOME}/.openfang/bin` |
+| `openfang` | `OPENFANG_INSTALL_DIR` | — | `OPENFANG_WINDOWS_INSTALL_ROOT` | `${USERPROFILE}/.openfang/bin` |
+| `openharness` | `OPENHARNESS_CONFIG_DIR` | — | `OPENHARNESS_CONFIG_ROOT` | `${HOME}/.openharness` |
+| `openharness` | `OPENHARNESS_DATA_DIR` | — | `OPENHARNESS_DATA_ROOT` | `${OPENHARNESS_CONFIG_ROOT}/data` |
+| `openharness` | `OPENHARNESS_LOGS_DIR` | — | `OPENHARNESS_LOGS_ROOT` | `${OPENHARNESS_CONFIG_ROOT}/logs` |
+| `openharness` | `OHMO_WORKSPACE` | — | `OHMO_WORKSPACE_ROOT` | `${HOME}/.ohmo` |
+| `openhuman` | `OPENHUMAN_HOME` | — | `OPENHUMAN_AGENT_DEFINITIONS_ROOT` | `${HOME}/.openhuman` |
+| `openhuman` | `ProgramFiles` | — | `OPENHUMAN_PROGRAM_FILES` | (empty — path resolves to null) |
+| `openjarvis` | `OPENJARVIS_HOME` | — | `OPENJARVIS_ROOT` | `${HOME}/.openjarvis` |
+| `openjarvis` | `OPENJARVIS_HOME` | — | `OPENJARVIS_WINDOWS_CONFIG_ROOT` | `${USERPROFILE}/.openjarvis` |
+| `openjarvis` | `OPENJARVIS_HOME` | — | `OPENJARVIS_WINDOWS_INSTALL_ROOT` | `${LOCALAPPDATA}/OpenJarvis` |
+| `openrig` | `OPENRIG_HOME` | — | `OPENRIG_ROOT` | `${HOME}/.openrig` |
+| `openrig` | `OPENRIG_SKILLS_ROOT` | — | `OPENRIG_SKILLS` | `${OPENRIG_ROOT}/skills` |
+| `orbi` | `ORBI_CONFIG` | — | `ORBI_CONFIG_FILE` | `${CWD}/orbi.toml` |
+| `orbi` | `ORBI_UNIT_DIR` | — | `ORBI_SYSTEMD_UNIT_DIR` | `${XDG_CONFIG_HOME}/systemd/user` |
+| `orbi` | `ORBI_UNIT_DIR` | — | `ORBI_LAUNCHD_UNIT_DIR` | `${HOME}/Library/LaunchAgents` |
+| `orkas` | `ORKAS_WORKSPACE_ROOT` | — | `ORKAS_UNIX_DATA` | `${HOME}/.orkas/data` |
+| `orkas` | `ORKAS_WORKSPACE_ROOT` | — | `ORKAS_WIN_DATA` | (empty — path resolves to null) |
+| `orkas` | `LOCALAPPDATA` | — | `ORKAS_WIN_LOCAL_APPDATA` | `${USERPROFILE}/AppData/Local` |
+| `ouroboros-razzant` | `OUROBOROS_APP_ROOT` | — | `OUROBOROS_HOME` | `${HOME}/Ouroboros` |
+| `ouroboros-razzant` | `OUROBOROS_DATA_DIR` | — | `OUROBOROS_DATA_ROOT` | `${OUROBOROS_HOME}/data` |
+| `ouroboros-razzant` | `OUROBOROS_SETTINGS_PATH` | — | `OUROBOROS_SETTINGS_FILE` | `${OUROBOROS_DATA_ROOT}/settings.json` |
+| `paradev` | `SUPERSET_HOME_DIR` | — | `PARADEV_ROOT` | `${HOME}/.paradev` |
+| `paradev` | `SUPERSET_HOME` | — | `PARADEV_CLI_INSTALL_ROOT` | `${HOME}/superset` |
+| `pearai` | `CONTINUE_GLOBAL_DIR` | — | `PEARAI_ROOT` | `${HOME}/.pearai` |
+| `pipali` | `APPDATA` | — | `PIPALI_ROAMING` | `${USERPROFILE}/AppData/Roaming` |
+| `pipali` | `PIPALI_SKILLS_DIR` | — | `PIPALI_SKILLS_ROOT` | `${HOME}/.pipali/skills` |
+| `prime-agent` | `PRIME_AGENT_CODING_AGENT_DIR` | — | `PRIME_AGENT_ROOT` | `${HOME}/.prime/agent` |
+| `prime-agent` | `PRIME_AGENT_SESSION_DIR` | — | `PRIME_AGENT_SESSION_ROOT` | `${PRIME_AGENT_ROOT}/sessions` |
+| `proliferate` | — | — | `PROLIFERATE_ROOT` | `${HOME}/.proliferate` |
+| `proliferate` | `PROLIFERATE_DEV_HOME` | `PROLIFERATE_DEV` present | `PROLIFERATE_DEV_ROOT` | `${HOME}/.proliferate-local` |
+| `proliferate` | — | — | `PROLIFERATE_ANYHARNESS_ROOT` | `${PROLIFERATE_ROOT}/anyharness` |
+| `proliferate` | `ANYHARNESS_DEV_RUNTIME_HOME` | `PROLIFERATE_DEV` present | `PROLIFERATE_DEV_ANYHARNESS_ROOT` | `${PROLIFERATE_DEV_ROOT}/anyharness` |
+| `qwenpaw` | `QWENPAW_WORKING_DIR` | — | `QWENPAW_ROOT` | `${HOME}/.qwenpaw` |
+| `qwenpaw` | `ProgramFiles` | — | `QWENPAW_PROGRAM_FILES` | (empty — path resolves to null) |
+| `raven` | `RAVEN_HOME` | — | `RAVEN_ROOT` | `${HOME}/.raven` |
+| `raven` | `RAVEN_HOME` | — | `RAVEN_WIN_ROOT` | `${USERPROFILE}/.raven` |
+| `reasonix` | `APPDATA` | — | `REASONIX_ROAMING` | `${USERPROFILE}/AppData/Roaming` |
+| `reasonix` | `REASONIX_HOME` | — | `REASONIX_UNIX_HOME` | `${HOME}/.reasonix` |
+| `reasonix` | `REASONIX_HOME` | — | `REASONIX_WIN_HOME` | `${REASONIX_ROAMING}/reasonix` |
+| `reef` | `REEF_NATIVE_DIR` | — | `REEF_NATIVE_ROOT` | `${CWD}/native` |
+| `sourcegraph-cody` | `APPDATA` | — | `CODY_WIN_ROAMING` | `${USERPROFILE}/AppData/Roaming` |
+| `tale` | `LOCALAPPDATA` | — | `TALE_WIN_LOCAL_APP_DATA` | (empty — path resolves to null) |
+| `tale` | `TALE_SANDBOX_HOME` | — | `TALE_SANDBOX_ROOT` | `${HOME}/.tale/sandbox` |
+| `talon` | `TALON_HOME` | — | `TALON_ROOT` | `${HOME}/.talon` |
+| `talon` | `USERPROFILE` | — | `TALON_WINDOWS_PROFILE` | `${HOME}` |
+| `talon` | `TALON_HOME` | — | `TALON_WINDOWS_ROOT` | `${TALON_WINDOWS_PROFILE}/.talon` |
+| `talon` | `NPM_CONFIG_PREFIX` | — | `TALON_NPM_PREFIX` | (empty — path resolves to null) |
+| `talon` | `npm_config_prefix` | — | `TALON_NPM_LOWERCASE_PREFIX` | (empty — path resolves to null) |
+| `talon` | `APPDATA` | — | `TALON_WINDOWS_APPDATA` | `${TALON_WINDOWS_PROFILE}/AppData/Roaming` |
+| `talon` | `NPM_CONFIG_PREFIX` | — | `TALON_WINDOWS_NPM_PREFIX` | (empty — path resolves to null) |
+| `tianshu` | `LOCALAPPDATA` | — | `TIANSHU_LOCAL_DATA` | `${USERPROFILE}/AppData/Local` |
+| `tianshu` | `APPDATA` | — | `TIANSHU_ROAMING_DATA` | `${USERPROFILE}/AppData/Roaming` |
+| `tianshu` | `RIVET_HOME` | — | `TIANSHU_DATA_ROOT` | `${HOME}/.rivet` |
+| `tianshu` | `RIVET_HOME` | — | `TIANSHU_WINDOWS_ROOT` | `${TIANSHU_LOCAL_DATA}/.rivet` |
+| `tianshu` | `RIVET_CONFIG_PATH` | — | `TIANSHU_EXPLICIT_CONFIG` | (empty — path resolves to null) |
+| `trae-agent` | — | — | `TRAE_AGENT_ROOT` | `${HOME}/.trae-agent` |
+| `tuios` | `LOCALAPPDATA` | — | `TUIOS_WINDOWS_CONFIG_BASE` | `${USERPROFILE}/AppData/Local` |
+| `void` | `APPDATA` | — | `VOID_WIN_ROAMING` | `${USERPROFILE}/AppData/Roaming` |
+| `vtcode` | `VTCODE_CONFIG` | — | `VTCODE_CONFIG_XDG` | `${XDG_CONFIG_HOME}/vtcode` |
+| `vtcode` | `VTCODE_CONFIG` | — | `VTCODE_CONFIG_MACOS` | `${HOME}/Library/Application Support/com.vinhnx.vtcode` |
+| `vtcode` | `VTCODE_CONFIG` | — | `VTCODE_CONFIG_WINDOWS` | `${APPDATA}/vinhnx/vtcode/config` |
+| `vtcode` | `VTCODE_DATA` | — | `VTCODE_DATA_XDG` | `${XDG_DATA_HOME}/vtcode` |
+| `vtcode` | `VTCODE_DATA` | — | `VTCODE_DATA_MACOS` | `${HOME}/Library/Application Support/com.vinhnx.vtcode` |
+| `vtcode` | `VTCODE_DATA` | — | `VTCODE_DATA_WINDOWS` | `${APPDATA}/vinhnx/vtcode/data` |
+| `vtcode` | `VTCODE_HOME` | — | `VTCODE_LEGACY_ROOT` | `${HOME}/.vtcode` |
+| `workkit` | `WORKFLOW_HOME` | — | `WORKKIT_HOME` | `${HOME}/.workkit` |
 
 <!-- END: env-var-table -->
 
@@ -512,7 +662,7 @@ const result = checkHarness("codex", {
 
 console.log(result.installed); // boolean
 console.log(result.executablePath); // string | null
-console.log(result.matchedPaths); // array of matched paths
+console.log(result.matchedPaths); // array of matched non-shared evidence paths
 console.log(result.reasons); // e.g. ["executable:codex", "config:config"]
 ```
 
@@ -531,7 +681,7 @@ const require = createRequire(import.meta.url);
 const harnesses = require("@auron-labs/harness-detect/data");
 
 console.log(harnesses.version);
-console.log(harnesses.harnesses.length);  // 69
+console.log(harnesses.harnesses.length);  // 164
 ```
 
 <!-- /automd -->
@@ -552,6 +702,19 @@ console.log(codexSupport.support.agentsSkills.local.status);
 ```
 
 Use `global` to answer user-level support questions. Use `local` to answer workspace/project questions rooted at `${CWD}`.
+
+Support templates such as `${CLAUDE_ROOT}/skills` reference harness roots, so resolve them through the package rather than expanding them yourself:
+
+```js
+import {
+  getHarnessSupport,
+  resolveHarnessTemplate,
+} from "@auron-labs/harness-detect";
+
+const [skills] = getHarnessSupport("claude-code").support.skills.global.paths;
+console.log(resolveHarnessTemplate("claude-code", skills.template));
+// ~/.claude/skills, or $CLAUDE_CONFIG_DIR/skills when that variable is set
+```
 
 ## Where each setting is consumed
 

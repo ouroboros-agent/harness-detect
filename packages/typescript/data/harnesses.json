@@ -49236,20 +49236,23 @@
     {
       "key": "ouroboros-razzant",
       "name": "Ouroboros (razzant)",
-      "version": "7.11.0",
+      "version": "7.14.8",
       "acp": {
         "status": "unknown",
         "sources": [],
         "confidence": "unknown"
       },
       "mcp": {
-        "status": "unknown",
+        "status": "supported",
         "mcpJson": "unknown",
         "global": {
-          "status": "unknown",
+          "status": "supported",
           "paths": [],
-          "sources": [],
-          "confidence": "unknown"
+          "sources": [
+            "https://ouroboros-agent.ai/guide/#/mcp"
+          ],
+          "confidence": "official",
+          "notes": "Managed in the Settings UI."
         },
         "local": {
           "status": "unknown",
@@ -49257,8 +49260,12 @@
           "sources": [],
           "confidence": "unknown"
         },
-        "sources": [],
-        "confidence": "unknown"
+        "sources": [
+          "https://github.com/razzant/ouroboros/blob/v7.14.8/README.md#L179-L180",
+          "https://ouroboros-agent.ai/guide/#/mcp"
+        ],
+        "confidence": "official",
+        "notes": "Configured in Settings → Extensions → MCP servers. Manual import does not establish automatic discovery of a project .mcp.json file."
       },
       "aliases": [
         "razzant/ouroboros",
@@ -49305,8 +49312,8 @@
         }
       ],
       "sources": [
-        "https://github.com/razzant/ouroboros/blob/v7.11.0/ouroboros/launch_roots.py#L70-L96",
-        "https://github.com/razzant/ouroboros/blob/v7.11.0/README.md#download-ouroboros"
+        "https://github.com/razzant/ouroboros/blob/v7.14.8/ouroboros/launch_roots.py#L78-L108",
+        "https://github.com/razzant/ouroboros/blob/v7.14.8/README.md#download-ouroboros"
       ],
       "installations": [
         {
@@ -49332,7 +49339,7 @@
               }
             ],
             "sources": [
-              "https://github.com/razzant/ouroboros/blob/v7.11.0/ouroboros/launch_roots.py#L70-L96"
+              "https://github.com/razzant/ouroboros/blob/v7.14.8/ouroboros/launch_roots.py#L78-L108"
             ],
             "confidence": "source",
             "notes": "Application-level settings are stored outside user project workspaces. Detection requires the settings file; a bare ouroboros executable or Q00's ~/.ouroboros/config.yaml is insufficient."
@@ -49402,19 +49409,39 @@
         }
       },
       "models": {
-        "status": "unknown",
-        "sources": [],
-        "confidence": "unknown"
+        "status": "unsupported",
+        "sources": [
+          "https://github.com/razzant/ouroboros/blob/v7.14.8/README.md#L88"
+        ],
+        "confidence": "official",
+        "notes": "The user supplies a connected account, remote provider key or local model."
       }
     },
     {
       "key": "claudexor",
       "name": "Claudexor",
-      "version": "6.3.0",
+      "version": "6.11.0",
       "acp": {
-        "status": "unknown",
-        "sources": [],
-        "confidence": "unknown"
+        "status": "supported",
+        "launches": [
+          {
+            "command": "claudexor",
+            "args": [
+              "acp",
+              "serve"
+            ],
+            "platforms": [
+              "darwin",
+              "linux"
+            ]
+          }
+        ],
+        "sources": [
+          "https://github.com/razzant/claudexor/blob/v6.11.0/docs/INTEGRATIONS.md#L3191-L3227",
+          "https://github.com/razzant/claudexor/blob/v6.11.0/README.md#prerequisites"
+        ],
+        "confidence": "official",
+        "notes": "Requires a configured provider or coding agent. Terminal authentication is experimental and currently offers Codex login for clients that advertise the capability."
       },
       "mcp": {
         "status": "unknown",
@@ -49468,22 +49495,23 @@
         }
       ],
       "sources": [
-        "https://github.com/razzant/claudexor/blob/v6.3.0/packages/util/src/index.ts#L317-L340",
-        "https://github.com/razzant/claudexor/blob/v6.3.0/README.md#install",
-        "https://github.com/razzant/claudexor/blob/v6.3.0/README.md#uninstall--where-your-data-lives",
-        "https://github.com/razzant/claudexor/blob/v6.3.0/README.md#reviewers-and-approvals"
+        "https://github.com/razzant/claudexor/blob/v6.11.0/packages/util/src/index.ts#L317-L343",
+        "https://github.com/razzant/claudexor/blob/v6.11.0/README.md#install",
+        "https://github.com/razzant/claudexor/blob/v6.11.0/README.md#uninstall--where-your-data-lives",
+        "https://github.com/razzant/claudexor/blob/v6.11.0/README.md#reviewers-and-approvals",
+        "https://github.com/razzant/claudexor/blob/v6.11.0/packages/claudexor/package.json#L7-L10"
       ],
       "installations": [
         {
           "method": "npm",
           "package": "claudexor",
           "command": "npm install -g claudexor",
-          "url": "https://github.com/razzant/claudexor/blob/v6.3.0/README.md#install",
+          "url": "https://github.com/razzant/claudexor/blob/v6.11.0/README.md#install",
           "platforms": [
             "darwin",
             "linux"
           ],
-          "notes": "The documented standalone CLI/daemon platforms. Windows backend and embedding support has separate limitations."
+          "notes": "The standalone CLI requires Node.js 24.15 or newer. Windows login and runs are not qualified."
         },
         {
           "method": "binary",
@@ -49491,7 +49519,7 @@
           "platforms": [
             "darwin"
           ],
-          "notes": "The macOS desktop app bundles its engine. It does not by itself certify a configured harness or account."
+          "notes": "The macOS app bundles its engine and requires macOS 26 or newer. A provider or coding agent must be connected separately."
         }
       ],
       "support": {
@@ -49506,8 +49534,8 @@
               }
             ],
             "sources": [
-              "https://github.com/razzant/claudexor/blob/v6.3.0/packages/util/src/index.ts#L317-L340",
-              "https://github.com/razzant/claudexor/blob/v6.3.0/README.md#uninstall--where-your-data-lives"
+              "https://github.com/razzant/claudexor/blob/v6.11.0/packages/util/src/index.ts#L317-L343",
+              "https://github.com/razzant/claudexor/blob/v6.11.0/README.md#uninstall--where-your-data-lives"
             ],
             "confidence": "official"
           },
@@ -49521,7 +49549,7 @@
               }
             ],
             "sources": [
-              "https://github.com/razzant/claudexor/blob/v6.3.0/README.md#reviewers-and-approvals"
+              "https://github.com/razzant/claudexor/blob/v6.11.0/README.md#reviewers-and-approvals"
             ],
             "confidence": "official"
           }
@@ -49584,9 +49612,12 @@
         }
       },
       "models": {
-        "status": "unknown",
-        "sources": [],
-        "confidence": "unknown"
+        "status": "unsupported",
+        "sources": [
+          "https://github.com/razzant/claudexor/blob/v6.11.0/README.md#prerequisites"
+        ],
+        "confidence": "official",
+        "notes": "Model access comes from separately connected coding agents or user-supplied provider keys."
       }
     }
   ]
